@@ -1,0 +1,8 @@
+{{reactivity-js}}:ui/reactivity.js
+{{toast-js}}:ui/comps/toast.js
+{{bar-js}}:ui/comps/bar.js
+{{signin-js}}:ui/comps/signin.js
+{{devices-js}}:ui/comps/devices.js
+{{adddevice-js}}:ui/comps/adddevice.js
+{{device-js}}:ui/comps/device.js
+{{demo-js}}:ui/demo.js

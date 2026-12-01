@@ -1,0 +1,11 @@
+# Both functions verify their own callers, so the gateway's JWT check is off:
+#   pv-api     verifies the signed-in user's token itself (auth.getUser), and
+#              must answer the browser's CORS preflight, which carries no token.
+#   pv-device  is called by devices, which authenticate with a device token
+#              and have no Supabase JWT at all.
+
+[functions.pv-api]
+verify_jwt = false
+
+[functions.pv-device]
+verify_jwt = false

@@ -1,1 +1,193 @@
 # polyverse
+
+The web app for neoGraph devices: a user signs in, finds a device that has
+come online on their network, claims it with the code it shows, and from then
+on can see it, back up its graph, and send it a new one.
+
+Served at **anroleroux.co.za/polyverse** (a GitHub Pages project site under
+the user site's custom domain). It uses the same Supabase project and accounts
+as anroleroux.co.za, with its own look.
+
+Built the **unframe** way: plain HTML/CSS/JS, a ~120-line Proxy reactivity
+core, and an `awk`-based Makefile that composes everything into one static
+`ui/dist/index.html`. No framework, no npm.
+
+## Status — phase 1
+
+- Web app: magic-link sign-in, device list, add device (nearby + claim code),
+  device page (rename, configs, upload, download, send to device, remove).
+- Backend: `pv_devices` and `pv_configs` tables, the `pv-api` (user) and
+  `pv-device` (device) edge functions.
+- `tools/fake-device.mjs`: a pretend device that speaks the real device API.
+- Not yet: firmware support (phase 2), the browser bridge between polyverse
+  and a device's local page, production deploy.
+
+## Build
+
+```bash
+make dev        # offline: localStorage + demo seed → ui/dist/index.html
+make stg SUPABASE_URL=… SUPABASE_PUBLISHABLE_KEY=…   # online, env 0
+make prd SUPABASE_URL=… SUPABASE_PUBLISHABLE_KEY=…   # online, env 1
+make clean
+```
+
+Preview with any static server, e.g. `cd ui/dist && python3 -m http.server`.
+In `dev`, any email signs you in, and the unclaimed demo device's code is
+shown next to it under "Add a device".
+
+## How it fits together
+
+```
+browser (polyverse) ── pv-api ──▶ Supabase ◀── pv-device ── neoGraph device
+                                                           (or tools/fake-device.mjs)
+```
+
+1. **Register.** On first contact the device calls `pv-device` `register`
+   with its board id. It gets a secret device token (stored in flash) and a
+   claim code like `K7Q-4MX`, valid for an hour, which it shows on its own
+   page and serial console.
+2. **Find & claim.** polyverse lists unclaimed devices seen in the last 15
+   minutes from the same public IP as the browser. The user enters the code to
+   claim one; the code is the proof they have the device in hand. Claims are
+   rate-limited per user.
+3. **Sync.** Every `poll_seconds` (30) the device calls `sync` with its
+   token: last seen and LAN address are updated, its current graph is backed
+   up if it changed, and any config the user sent is handed back. The device
+   confirms it with `applied_config_id` on the next sync.
+4. **Remove.** Releasing a device clears its owner and deletes its configs;
+   on its next sync it gets a new claim code.
+
+A device that lost its token (flash wiped) can re-register only while
+unclaimed — remove it in polyverse first.
+
+"Open on your network" is a plain `http://` link to the device's mDNS name or
+LAN IP. Browsers allow top-level navigation from an https page to http, and it
+only works from the device's own network.
+
+## Models
+
+All tables live in the public schema of the shared Supabase project, prefixed
+`pv_`. RLS is on with **no policies**: the publishable key cannot read or
+write them. The edge functions (service role) are the only way in, and
+`pv-api` scopes every query to `owner_id = <the signed-in user>`.
+
+`env` is `0` = staging, `1` = production. polyverse is served from the same
+origin in both builds, so env comes from the build stamp `DB_ENV` (rewritten
+by `make stg`). Rows reference an owner (`auth.users`) or a device rather than
+a browser `sessions` row: users are signed in, and devices are not browsers.
+
+### `pv_devices` — one per neoGraph device per env
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | `BIGSERIAL` PK | |
+| `env` | `SMALLINT` | 0 staging / 1 production |
+| `board_id` | `TEXT` | the RP2350's unique id, upper-case hex; `UNIQUE (env, board_id)` |
+| `owner_id` | `UUID` → `auth.users(id)` | `NULL` = unclaimed; `ON DELETE SET NULL` |
+| `name` | `TEXT` | set when claimed; `''` while unclaimed |
+| `token_hash` | `TEXT` | salted SHA-256 of the device token (never stored raw) |
+| `claim_code_hash` | `TEXT` | salted SHA-256 of the current claim code; `NULL` once claimed |
+| `claim_expires_at` | `TIMESTAMPTZ` | |
+| `firmware` | `TEXT` | reported by the device |
+| `lan_ip` | `TEXT` | the device's IPv4 address on its LAN |
+| `hostname` | `TEXT` | its mDNS name, e.g. `neograph-a1b2.local` |
+| `ip_hash` | `TEXT` | salted hash of its public IP, for "nearby" |
+| `desired_config_id` | `BIGINT` → `pv_configs(id)` | config the user sent; `ON DELETE SET NULL` |
+| `applied_config_id` | `BIGINT` → `pv_configs(id)` | config the device confirmed; `ON DELETE SET NULL` |
+| `claimed_at` | `TIMESTAMPTZ` | |
+| `first_seen` / `last_seen` | `TIMESTAMPTZ` | `last_seen` bumped on every call |
+
+### `pv_configs` — saved graph files for a device
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | `BIGSERIAL` PK | |
+| `env` | `SMALLINT` | |
+| `device_id` | `BIGINT` → `pv_devices(id)` | `ON DELETE CASCADE` |
+| `source` | `SMALLINT` | 1 = user upload, 2 = device backup |
+| `label` | `TEXT` | file name for uploads, "Device backup" for backups |
+| `config` | `JSONB` | a neoGraph graph file (`format: "neograph-graph"`, `version`, `nodes`, `messages`), ≤ 256 KB |
+| `created_by` | `UUID` → `auth.users(id)` | `NULL` for device backups |
+| `created_at` | `TIMESTAMPTZ` | |
+
+A device backup is stored only when its `nodes`/`messages` differ from the
+last backup; the newest 50 backups per device are kept. Uploads are never
+pruned.
+
+The offline build keeps the same rows in localStorage under `pv_devices` and
+`pv_configs` (plus `pv_user`, the locally signed-in user, and
+`pv_demo_version`). Offline device rows also carry the demo `claim_code` in
+plain text — only the demo does that.
+
+## Edge functions
+
+Both take `POST` JSON with an `action`. Responses are JSON; errors are
+`{ "error": "…" }` with a 4xx/5xx status.
+
+**`pv-api`** — bearer is the user's access token. Actions: `devices`,
+`nearby`, `claim {code, name}`, `rename {device_id, name}`,
+`release {device_id}`, `configs {device_id}`, `config {config_id}`,
+`upload {device_id, label, config}`, `push {device_id, config_id}`,
+`delete_config {config_id}`. Every call also sends `env`.
+
+**`pv-device`** — the device sends `env`, `board_id`, `token`, `firmware`,
+`lan_ip`, `hostname` with every call.
+
+- `register` → `{ device_token?, claimed, claim_code?, claim_expires_at?, poll_seconds }`
+  (`device_token` only when a new one is issued — keep it).
+- `sync { backup?, applied_config_id? }` →
+  `{ claimed, name, claim_code?, claim_expires_at?, config?: { id, data }, backed_up, poll_seconds }`.
+
+Both rate-limit through the blog's shared `rate_limits` table, under their own
+`pv:`-prefixed keys so they never share an allowance with the blog.
+
+## Setup (once)
+
+1. **Schema** — run `db/001_devices.sql` in the Supabase SQL editor (the
+   "website" project).
+2. **Functions** — deploy with JWT verification off (see `supabase/config.toml`):
+   ```bash
+   supabase functions deploy pv-api --no-verify-jwt
+   supabase functions deploy pv-device --no-verify-jwt
+   ```
+   They use the project's existing `IP_HASH_SALT` secret.
+3. **Auth redirect** — in Supabase → Authentication → URL Configuration, add
+   `https://anroleroux.co.za/polyverse/**` to the redirect URLs, or the magic
+   link falls back to the site URL.
+4. **Repo secrets** — add `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` to
+   this repo's Actions secrets. Until they exist, the workflow deploys the
+   offline demo.
+5. **Pages** — Settings → Pages → Source: GitHub Actions; under
+   Settings → Environments → github-pages, allow all branches to deploy.
+
+## Fake devices
+
+```bash
+node tools/fake-device.mjs --url https://<ref>.supabase.co --key <publishable key> --name bench
+```
+
+Registers a staging (`--env 0`, the default) device, prints its claim code,
+then syncs every 30 s: backing up its graph and applying any config sent from
+polyverse. State (token, graph) lives in `.fake-devices/` so it survives
+restarts; run several with different `--name`s. `--once` does one round.
+
+## Deploying
+
+Every pushed branch deploys to anroleroux.co.za/polyverse
+(`.github/workflows/pages.yml`) as the staging build. The production build
+(`make prd`) needs its own deploy path before launch — for example a staging
+repo/subdomain and a production repo, as anroleroux.co.za does, or the move to
+`polyverse.anroleroux.co.za`. When the hostname changes, add it to
+`ALLOWED_ORIGINS` in `pv-api` and the Supabase redirect URLs, and redeploy.
+
+## Layout
+
+```
+ui/
+  layout.html  layout.css  layout.js  reactivity.js  demo.js  favicon.svg
+  comps/   toast  bar  signin  devices  adddevice  device
+make/      tpl.mk  js.map  js.dev.map  web.map
+db/        001_devices.sql
+supabase/  config.toml  functions/pv-api  functions/pv-device
+tools/     fake-device.mjs
+```
