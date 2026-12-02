@@ -34,8 +34,8 @@ function adddeviceTemplate(state) {
         '<div class="two-col">' +
             '<form class="card stack" onsubmit="submitClaim(event)">' +
                 '<h2 class="card__title">Enter its claim code</h2>' +
-                '<p class="muted">The device shows a six-character code on its own page ' +
-                "(and on its serial console) until it is claimed.</p>" +
+                '<p class="muted">The device shows a six-character code on its own page, ' +
+                "under Network (and on its serial console), until it is claimed.</p>" +
                 '<label class="field"><span class="field__label">Claim code</span>' +
                     '<input class="input input--code" name="code" required maxlength="9" autocomplete="off" ' +
                     'spellcheck="false" placeholder="ABC-234" value="' + esc(state.code) + '"></label>' +

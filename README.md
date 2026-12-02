@@ -12,15 +12,22 @@ Built the **unframe** way: plain HTML/CSS/JS, a ~120-line Proxy reactivity
 core, and an `awk`-based Makefile that composes everything into one static
 `ui/dist/index.html`. No framework, no npm.
 
-## Status — phase 1
+## Status — phase 2
 
 - Web app: magic-link sign-in, device list, add device (nearby + claim code),
   device page (rename, configs, upload, download, send to device, remove).
 - Backend: `pv_devices` and `pv_configs` tables, the `pv-api` (user) and
   `pv-device` (device) edge functions.
 - `tools/fake-device.mjs`: a pretend device that speaks the real device API.
-- Not yet: firmware support (phase 2), the browser bridge between polyverse
-  and a device's local page, production deploy.
+- **Firmware** (phase 2, in `anroleroux/neograph`): a neoGraph device that
+  has joined a WiFi network registers with `pv-device` over HTTPS, shows its
+  claim code in its own page's Network view and on its serial console, syncs
+  every 30 s, backs its graph up and applies configs sent from here. It answers
+  mDNS as `neograph-xxxx.local`. It talks to staging unless built with
+  `make build POLYVERSE_ENV=1`; neoGraph's PROTOCOL.md, "polyverse", has the
+  details.
+- Not yet: the browser bridge between polyverse and a device's local page,
+  production deploy.
 
 ## Build
 
@@ -42,8 +49,8 @@ browser (polyverse) ── pv-api ──▶ Supabase ◀── pv-device ── 
                                                            (or tools/fake-device.mjs)
 ```
 
-1. **Register.** On first contact the device calls `pv-device` `register`
-   with its board id. It gets a secret device token (stored in flash) and a
+1. **Register.** At startup the device calls `pv-device` `register`
+   with its board id (and its token, once it has one). It gets a secret device token (stored in flash) and a
    claim code like `K7Q-4MX`, valid for an hour, which it shows on its own
    page and serial console.
 2. **Find & claim.** polyverse lists unclaimed devices seen in the last 15
