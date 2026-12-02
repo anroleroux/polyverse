@@ -4,9 +4,11 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 //
 // POST JSON { action, env, board_id, token?, firmware?, lan_ip?, hostname?, ... }
 //
-//   register  First contact, and recovery. Returns the device's secret token
-//             (only when it issues a new one) and, while the device is
-//             unclaimed, a short claim code the device shows its user.
+//   register  First contact, and recovery. A device may bring its own secret
+//             token (64 hex digits: neoGraph firmware derives one from its chip,
+//             so it survives a reflash or a wiped flash); otherwise one is issued
+//             and returned. While the device is unclaimed, it also gets a short
+//             claim code it shows its user.
 //   sync      The periodic check-in, authenticated by the device token. Bumps
 //             last_seen, records the device's LAN address, stores a backup of
 //             its current graph when one is sent, and hands back any config a
@@ -103,6 +105,7 @@ function str(v: unknown, max: number): string | null {
 }
 
 const BOARD_RE = /^[0-9A-Fa-f]{8,32}$/;
+const TOKEN_RE = /^[0-9a-f]{64}$/;      // a token a device brings: 32 bytes as lower-case hex
 const IPV4_RE  = /^(\d{1,3}\.){3}\d{1,3}$/;
 
 function envOf(v: unknown): number {
@@ -167,17 +170,20 @@ Deno.serve(async (req: Request): Promise<Response> => {
   if (action === 'register') {
     if (await rateLimited(db, 'register:' + rawIp, 20, 60_000)) return json({ error: 'slow down' }, 429);
 
+    // The device's own token, if it brought one; only an issued one is returned.
+    const ownToken = TOKEN_RE.test(token) ? token : null;
+
     if (!device) {
-      const newToken = randomToken();
+      const newToken = ownToken ? undefined : randomToken();
       const claim = await newClaim();
       const { error } = await db.from('pv_devices').insert({
         env, board_id: boardId, ...report,
-        token_hash: await hashValue('device:' + newToken),
+        token_hash: await hashValue('device:' + (ownToken ?? newToken)),
         claim_code_hash: claim.hash, claim_expires_at: claim.expires,
       });
       if (error) return json({ error: 'could not register' }, 500);
       return json({
-        device_token: newToken, claimed: false,
+        ...(newToken ? { device_token: newToken } : {}), claimed: false,
         claim_code: claim.code, claim_expires_at: claim.expires, poll_seconds: POLL_SECONDS,
       });
     }
@@ -190,15 +196,16 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return json({ claimed: true, name: device.name, poll_seconds: POLL_SECONDS });
     }
 
-    // Unclaimed: hand out a fresh claim code, and a fresh token if it lost its own.
+    // Unclaimed: hand out a fresh claim code, and take the token it brought, or issue
+    // a fresh one, if its token isn't the stored one.
     const claim = await newClaim();
     const update: Record<string, unknown> = {
       ...report, claim_code_hash: claim.hash, claim_expires_at: claim.expires,
     };
     let newToken: string | undefined;
     if (!tokenOk) {
-      newToken = randomToken();
-      update.token_hash = await hashValue('device:' + newToken);
+      if (!ownToken) newToken = randomToken();
+      update.token_hash = await hashValue('device:' + (ownToken ?? newToken));
     }
     await db.from('pv_devices').update(update).eq('id', device.id);
     return json({

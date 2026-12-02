@@ -22,8 +22,10 @@ core, and an `awk`-based Makefile that composes everything into one static
 - **Firmware** (phase 2, in `anroleroux/neograph`): a neoGraph device that
   has joined a WiFi network registers with `pv-device` over HTTPS, shows its
   claim code in its own page's Network view and on its serial console, syncs
-  every 30 s, backs its graph up and applies configs sent from here. It answers
-  mDNS as `neograph-xxxx.local`. It talks to staging unless built with
+  every 30 s (or the period set on the device, which can also turn polyverse
+  off), backs its graph up and applies configs sent from here. Its token comes
+  from its chip, so a claimed device rejoins by itself after a reflash or a
+  wiped flash. It answers mDNS as `neograph-xxxx.local`. It talks to staging unless built with
   `make build POLYVERSE_ENV=1`; neoGraph's PROTOCOL.md, "polyverse", has the
   details.
 - Not yet: the browser bridge between polyverse and a device's local page,
@@ -50,9 +52,12 @@ browser (polyverse) ── pv-api ──▶ Supabase ◀── pv-device ── 
 ```
 
 1. **Register.** At startup the device calls `pv-device` `register`
-   with its board id (and its token, once it has one). It gets a secret device token (stored in flash) and a
-   claim code like `K7Q-4MX`, valid for an hour, which it shows on its own
-   page and serial console.
+   with its board id and its secret device token. neoGraph firmware derives
+   the token from its chip (a hash of the RP2350's private random ID), so it
+   is the same after any reflash or flash erase. A device that brings no token
+   (like `tools/fake-device.mjs` the first time) is issued one to keep. While
+   unclaimed it gets a claim code like `K7Q-4MX`, valid for an hour, which it
+   shows on its own page and serial console.
 2. **Find & claim.** polyverse lists unclaimed devices seen in the last 15
    minutes from the same public IP as the browser. The user enters the code to
    claim one; the code is the proof they have the device in hand. Claims are
@@ -64,8 +69,10 @@ browser (polyverse) ── pv-api ──▶ Supabase ◀── pv-device ── 
 4. **Remove.** Releasing a device clears its owner and deletes its configs;
    on its next sync it gets a new claim code.
 
-A device that lost its token (flash wiped) can re-register only while
-unclaimed — remove it in polyverse first.
+A claimed device must present its token to re-register; neoGraph firmware
+always can. A device whose token changed (a fake device that lost its state
+file) can re-register only while unclaimed — remove it in polyverse first.
+While a device is unclaimed, a register with a different token replaces it.
 
 "Open on your network" is a plain `http://` link to the device's mDNS name or
 LAN IP. Browsers allow top-level navigation from an https page to http, and it
@@ -140,8 +147,9 @@ Both take `POST` JSON with an `action`. Responses are JSON; errors are
 **`pv-device`** — the device sends `env`, `board_id`, `token`, `firmware`,
 `lan_ip`, `hostname` with every call.
 
-- `register` → `{ device_token?, claimed, claim_code?, claim_expires_at?, poll_seconds }`
-  (`device_token` only when a new one is issued — keep it).
+- `register` → `{ device_token?, claimed, claim_code?, claim_expires_at?, poll_seconds }`.
+  A `token` of 64 lower-case hex digits is the device's own and is kept;
+  `device_token` comes back only when one is issued instead — keep it.
 - `sync { backup?, applied_config_id? }` →
   `{ claimed, name, claim_code?, claim_expires_at?, config?: { id, data }, backed_up, poll_seconds }`.
 
