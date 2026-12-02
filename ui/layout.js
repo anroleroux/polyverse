@@ -1,0 +1,390 @@
+/* ============================================================
+   polyverse — layout.js
+   The shell the composer wraps around every component: the reactive
+   core, the data layer (online: Supabase edge functions; offline:
+   localStorage), auth, shared helpers and the router, then the
+   components themselves.
+   ============================================================ */
+
+/* {{reactivity-js}} */
+
+/* ---- Offline data layer ----
+   One localStorage key per model, holding that model's JSON array,
+   mirroring the pv_* tables (see the README's Models section). The
+   offline build runs entirely from these; the online build never
+   touches them. */
+
+function loadLocal(model) {
+    try {
+        return JSON.parse(localStorage.getItem(model)) || [];
+    } catch (e) {
+        return [];
+    }
+}
+
+function saveLocal(model, rows) {
+    try {
+        localStorage.setItem(model, JSON.stringify(rows));
+    } catch (e) { /* storage blocked → nothing persists */ }
+}
+
+function nextLocalId(model) {
+    return loadLocal(model).reduce(function (max, row) {
+        return row.id > max ? row.id : max;
+    }, 0) + 1;
+}
+
+/* {{demo-js}} */
+
+/* ---- Config ---- */
+
+var ONLINE_SECONDS = 90;        /* a device that synced this recently is "online" */
+var GRAPH_FORMAT = "neograph-graph";
+
+//online-start
+// Substituted by `make stg` / `make prd` from SUPABASE_URL and
+// SUPABASE_PUBLISHABLE_KEY. Not secrets: they ship in this file.
+var SUPABASE_URL = "__SUPABASE_URL__";
+var SUPABASE_ANON = "__SUPABASE_PUBLISHABLE_KEY__";
+
+// Which build this is: 1 = production, 0 = staging. `make stg` rewrites
+// it. polyverse is served from the same origin in both builds, so the
+// edge functions take env from here.
+var DB_ENV = 1;
+
+var sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON);
+//online-end
+
+/* ---- Auth ----
+   One shared `session` object: { status, email }. status is
+   "loading" | "out" | "sent" | "in". The online build uses Supabase's
+   magic link (the same accounts as anroleroux.co.za); the offline
+   build signs in any email locally. */
+
+var session = { status: "loading", email: "", token: "" };
+
+function signIn(email) {
+    //online-start
+    return sb.auth.signInWithOtp({
+        email: email,
+        options: { emailRedirectTo: location.origin + location.pathname }
+    }).then(function (res) {
+        if (res.error) throw new Error(res.error.message);
+        session.status = "sent";
+        session.email = email;
+        render();
+    });
+    //online-end
+    saveLocal("pv_user", [{ id: "local-user", email: email }]);
+    session.status = "in";
+    session.email = email;
+    render();
+    return Promise.resolve();
+}
+
+function signOut() {
+    //online-start
+    sb.auth.signOut();
+    //online-end
+    saveLocal("pv_user", []);
+    session.status = "out";
+    session.email = "";
+    session.token = "";
+    location.hash = "#/";
+    render();
+}
+
+function startAuth() {
+    //online-start
+    sb.auth.onAuthStateChange(function (event, s) {
+        session.status = s ? "in" : (session.status === "sent" ? "sent" : "out");
+        session.email = s ? s.user.email : session.email;
+        session.token = s ? s.access_token : "";
+        render();
+    });
+    return;
+    //online-end
+    var user = loadLocal("pv_user")[0];
+    session.status = user ? "in" : "out";
+    session.email = user ? user.email : "";
+    render();
+}
+
+/* ---- The API ----
+   api(action, params) → Promise of the response object. Online it
+   posts to the pv-api edge function; offline, localApi() answers the
+   same actions from localStorage, so the components cannot tell the
+   difference. Errors reject with an Error whose message is for people. */
+
+function api(action, params) {
+    //online-start
+    return fetch(SUPABASE_URL + "/functions/v1/pv-api", {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            "Authorization": "Bearer " + session.token,
+            "apikey": SUPABASE_ANON
+        },
+        body: JSON.stringify(Object.assign({ action: action, env: DB_ENV }, params || {}))
+    }).then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (body) {
+            if (!r.ok) throw new Error(body.error || "Something went wrong (" + r.status + ")");
+            return body;
+        });
+    });
+    //online-end
+    return new Promise(function (resolve, reject) {
+        try { resolve(localApi(action, params || {})); } catch (e) { reject(e); }
+    });
+}
+
+/* The offline stand-in for pv-api. Same actions, same shapes. */
+function localApi(action, p) {
+    var devices = loadLocal("pv_devices");
+    var configs = loadLocal("pv_configs");
+    var me = "local-user";
+
+    function own(id) {
+        return devices.filter(function (d) { return d.id === Number(id) && d.owner_id === me; })[0];
+    }
+    function ownConfig(id) {
+        var c = configs.filter(function (c) { return c.id === Number(id); })[0];
+        return c && own(c.device_id) ? c : null;
+    }
+    function pub(d) {
+        return {
+            id: d.id, board_id: d.board_id, name: d.name, firmware: d.firmware,
+            lan_ip: d.lan_ip, hostname: d.hostname, desired_config_id: d.desired_config_id,
+            applied_config_id: d.applied_config_id, claimed_at: d.claimed_at,
+            first_seen: d.first_seen, last_seen: d.last_seen
+        };
+    }
+    function summary(c) {
+        return {
+            id: c.id, source: c.source, label: c.label, created_at: c.created_at,
+            nodes: (c.config.nodes || []).length, messages: (c.config.messages || []).length
+        };
+    }
+
+    switch (action) {
+        case "devices":
+            return { devices: devices.filter(function (d) { return d.owner_id === me; }).map(pub) };
+
+        case "nearby":
+            return {
+                devices: devices.filter(function (d) { return !d.owner_id; }).map(function (d) {
+                    return { id: d.id, board_id: d.board_id, firmware: d.firmware, last_seen: d.last_seen, demo_code: d.claim_code };
+                })
+            };
+
+        case "claim": {
+            var code = String(p.code || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+            if (code.length !== 6) throw new Error("a claim code is 6 letters and digits");
+            var d = devices.filter(function (d) {
+                return !d.owner_id && d.claim_code.replace("-", "") === code;
+            })[0];
+            if (!d) throw new Error("no device is showing that code");
+            d.owner_id = me;
+            d.name = String(p.name || "").trim() || "neoGraph " + d.board_id.slice(-4);
+            d.claimed_at = new Date().toISOString();
+            saveLocal("pv_devices", devices);
+            return { device: pub(d) };
+        }
+
+        case "rename": {
+            var d = own(p.device_id);
+            if (!d) throw new Error("no such device");
+            if (!String(p.name || "").trim()) throw new Error("a name is required");
+            d.name = String(p.name).trim().slice(0, 60);
+            saveLocal("pv_devices", devices);
+            return { device: pub(d) };
+        }
+
+        case "release": {
+            var d = own(p.device_id);
+            if (!d) throw new Error("no such device");
+            d.owner_id = null; d.name = ""; d.claimed_at = null;
+            d.desired_config_id = null; d.applied_config_id = null;
+            saveLocal("pv_devices", devices);
+            saveLocal("pv_configs", configs.filter(function (c) { return c.device_id !== d.id; }));
+            return { ok: true };
+        }
+
+        case "configs": {
+            var d = own(p.device_id);
+            if (!d) throw new Error("no such device");
+            return {
+                configs: configs.filter(function (c) { return c.device_id === d.id; })
+                    .sort(function (a, b) { return b.created_at < a.created_at ? -1 : 1; })
+                    .map(summary)
+            };
+        }
+
+        case "config": {
+            var c = ownConfig(p.config_id);
+            if (!c) throw new Error("no such config");
+            return { config: Object.assign(summary(c), { device_id: c.device_id, data: c.config }) };
+        }
+
+        case "upload": {
+            var d = own(p.device_id);
+            if (!d) throw new Error("no such device");
+            if (!p.config || p.config.format !== GRAPH_FORMAT) throw new Error("that is not a neoGraph graph file");
+            var c = {
+                id: nextLocalId("pv_configs"), device_id: d.id, source: 1,
+                label: String(p.label || "").trim() || "Uploaded config",
+                config: p.config, created_by: me, created_at: new Date().toISOString()
+            };
+            configs.push(c);
+            saveLocal("pv_configs", configs);
+            return { config: summary(c) };
+        }
+
+        case "push": {
+            var d = own(p.device_id);
+            var c = ownConfig(p.config_id);
+            if (!d || !c || c.device_id !== d.id) throw new Error("no such config for that device");
+            d.desired_config_id = c.id;
+            saveLocal("pv_devices", devices);
+            /* The pretend device picks it up on its "next sync". */
+            setTimeout(function () {
+                var all = loadLocal("pv_devices");
+                all.forEach(function (x) {
+                    if (x.id === d.id && x.desired_config_id === c.id) {
+                        x.applied_config_id = c.id;
+                        x.last_seen = new Date().toISOString();
+                    }
+                });
+                saveLocal("pv_devices", all);
+                if (deviceView.device && deviceView.device.id === d.id) openDevice(d.id);
+            }, 4000);
+            return { device: pub(d) };
+        }
+
+        case "delete_config": {
+            var c = ownConfig(p.config_id);
+            if (!c) throw new Error("no such config");
+            saveLocal("pv_configs", configs.filter(function (x) { return x.id !== c.id; }));
+            return { ok: true };
+        }
+    }
+    throw new Error("unknown action");
+}
+
+/* ---- Shared helpers ---- */
+
+function secondsSince(iso) {
+    return iso ? (Date.now() - new Date(iso).getTime()) / 1000 : Infinity;
+}
+
+function isOnline(device) {
+    return secondsSince(device.last_seen) < ONLINE_SECONDS;
+}
+
+/* "just now", "4 min ago", "3 h ago", "12 Nov". */
+function ago(iso) {
+    var s = secondsSince(iso);
+    if (s === Infinity) return "never";
+    if (s < 45) return "just now";
+    if (s < 3600) return Math.round(s / 60) + " min ago";
+    if (s < 86400) return Math.round(s / 3600) + " h ago";
+    return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}
+
+function stamp(iso) {
+    return new Date(iso).toLocaleString(undefined, {
+        day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"
+    });
+}
+
+/* Where to reach the device on its own LAN: the mDNS name if it has
+   one, else its IP. A plain http link from this https page is a
+   top-level navigation, which browsers allow. */
+function localUrl(device) {
+    var host = device.hostname || device.lan_ip;
+    return host ? "http://" + host + "/" : "";
+}
+
+function downloadJson(name, data) {
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+}
+
+function slug(text) {
+    return String(text).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "device";
+}
+
+/* ---- Components ---- */
+
+/* {{toast-js}} */
+/* {{bar-js}} */
+/* {{signin-js}} */
+/* {{devices-js}} */
+/* {{adddevice-js}} */
+/* {{device-js}} */
+
+/* ---- Router ----
+   Hash routes, so deep links work on GitHub Pages with no 404 trick:
+     #/              your devices
+     #/add           add a device
+     #/device/<id>   one device
+   Supabase's magic link lands with "#access_token=…"; anything that
+   is not "#/…" is left alone for it. */
+
+var route = { name: "devices", id: null };
+
+function parseRoute() {
+    var h = location.hash;
+    if (h.indexOf("#/") !== 0) return { name: "devices", id: null };
+    var parts = h.slice(2).split("/");
+    if (parts[0] === "add") return { name: "add", id: null };
+    if (parts[0] === "device" && Number(parts[1]) > 0) return { name: "device", id: Number(parts[1]) };
+    return { name: "devices", id: null };
+}
+
+function show(id, visible) {
+    var el = document.getElementById(id);
+    if (el) el.hidden = !visible;
+}
+
+/* Show the view for the current route and session, loading its data. */
+function render() {
+    bar.email = session.email;
+    bar.signedIn = session.status === "in";
+    signinView.status = session.status;
+    signinView.email = session.email;
+
+    var signedIn = session.status === "in";
+    show("signin", !signedIn && session.status !== "loading");
+    show("devices", signedIn && route.name === "devices");
+    show("adddevice", signedIn && route.name === "add");
+    show("device", signedIn && route.name === "device");
+    if (!signedIn) return;
+
+    if (route.name === "devices") loadDevices();
+    if (route.name === "add") openAdd();
+    if (route.name === "device") openDevice(route.id);
+}
+
+window.addEventListener("hashchange", function () {
+    if (location.hash.indexOf("#/") !== 0 && location.hash !== "") return;
+    route = parseRoute();
+    window.scrollTo(0, 0);
+    render();
+});
+
+/* Keep "online"/"last seen" fresh, and pick up syncs, without a reload. */
+setInterval(function () {
+    if (session.status !== "in" || document.hidden) return;
+    if (route.name === "devices") loadDevices(true);
+    if (route.name === "device") openDevice(route.id, true);
+}, 20000);
+
+route = parseRoute();
+if (typeof seedDemo === "function") seedDemo();
+startAuth();

@@ -1,0 +1,60 @@
+name: Deploy to GitHub Pages
+
+# Staging: every pushed branch is built and deployed, so pushing a branch is
+# how you look at it. A repo has one Pages deployment, so the most recent push
+# (from any branch) is what is live — not a URL per branch.
+#
+# Served as the anroleroux GitHub Pages project site, which the user site's
+# custom domain puts at anroleroux.co.za/polyverse. Routes are hash-based and
+# URLs relative, so no base path or CNAME is needed.
+#
+# This is the ONLINE staging build (`make stg`, rows tagged env 0) once the
+# repo has the SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY secrets. Until then it
+# falls back to the offline demo (`make dev`) so the site still deploys.
+# Production (`make prd`) gets its own deploy path when polyverse launches —
+# see the README.
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  deploy-staging:
+    if: github.repository == 'anroleroux/polyverse'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # make, awk and sed are already on the runner — nothing to install.
+      - name: Build
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          if [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_PUBLISHABLE_KEY" ]; then
+            make stg
+          else
+            echo "::warning::Supabase secrets not set — deploying the offline demo (make dev)"
+            make dev
+          fi
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ui/dist
+
+      - uses: actions/deploy-pages@v4
+        id: deployment

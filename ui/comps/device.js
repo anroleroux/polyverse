@@ -1,0 +1,168 @@
+/* ---- device — one device: its details, configs and backups ---- */
+
+var SOURCE_LABEL = { 1: "Upload", 2: "Backup" };
+
+function configRow(c, device) {
+    var marks = "";
+    if (c.id === device.applied_config_id) marks += '<span class="tag tag--on">On device</span>';
+    if (c.id === device.desired_config_id && c.id !== device.applied_config_id) {
+        marks += '<span class="tag tag--warn">Waiting for device</span>';
+    }
+    return '<li class="config">' +
+        '<div class="config__main">' +
+            '<div class="config__label">' + esc(c.label) + marks + "</div>" +
+            '<div class="config__meta">' +
+                '<span class="tag tag--' + (c.source === 2 ? "backup" : "upload") + '">' + SOURCE_LABEL[c.source] + "</span>" +
+                "<span>" + esc(stamp(c.created_at)) + "</span>" +
+                "<span>" + c.nodes + " node" + (c.nodes === 1 ? "" : "s") + " · " + c.messages + " message" + (c.messages === 1 ? "" : "s") + "</span>" +
+            "</div>" +
+        "</div>" +
+        '<div class="config__actions">' +
+            '<button class="btn btn--ghost btn--small" onclick="downloadConfig(' + c.id + ')">Download</button>' +
+            (c.id === device.desired_config_id ? "" :
+                '<button class="btn btn--small" onclick="pushConfig(' + c.id + ')">Send to device</button>') +
+            '<button class="btn btn--ghost btn--small btn--danger" onclick="deleteConfig(' + c.id + ')" aria-label="Delete">Delete</button>' +
+        "</div>" +
+    "</li>";
+}
+
+function deviceTemplate(state) {
+    var d = state.device;
+    if (!d) {
+        return '<a class="back" href="#/">← Devices</a>' +
+            '<div class="empty">' + (state.missing ? "That device is not in your account." : "Loading…") + "</div>";
+    }
+
+    var url = localUrl(d);
+    var title = state.renaming
+        ? '<form class="rename" onsubmit="saveName(event)">' +
+              '<input class="input input--title" name="name" maxlength="60" required value="' + esc(d.name) + '">' +
+              '<button class="btn btn--primary btn--small" type="submit">Save</button>' +
+              '<button class="btn btn--ghost btn--small" type="button" onclick="deviceView.renaming = false">Cancel</button>' +
+          "</form>"
+        : '<h1 class="page-title">' + esc(d.name) +
+              ' <button class="icon-btn" onclick="deviceView.renaming = true" aria-label="Rename" title="Rename">✎</button></h1>';
+
+    var configs = state.configs.length
+        ? '<ul class="configs">' + state.configs.map(function (c) { return configRow(c, d); }).join("") + "</ul>"
+        : '<p class="muted">No configs yet. The device backs up its graph when it syncs, or upload one exported from neoGraph.</p>';
+
+    return '<div class="page-head">' +
+            '<div><a class="back" href="#/">← Devices</a>' + title +
+            '<div class="page-sub">' + statusPill(d) + "</div></div>" +
+            (url ? '<a class="btn btn--primary" href="' + esc(url) + '" target="_blank" rel="noopener">Open on your network ↗</a>' : "") +
+        "</div>" +
+
+        '<div class="two-col two-col--wide">' +
+            '<section class="card stack">' +
+                '<div class="card__row"><h2 class="card__title">Configs</h2>' +
+                '<label class="btn btn--small">Upload graph file' +
+                    '<input type="file" accept=".json,application/json" hidden onchange="uploadConfig(event)">' +
+                "</label></div>" +
+                configs +
+            "</section>" +
+
+            '<aside class="stack">' +
+                '<section class="card">' +
+                    '<h2 class="card__title">Details</h2>' +
+                    '<dl class="facts facts--rows">' +
+                        "<div><dt>Board id</dt><dd class=\"mono\">" + esc(d.board_id) + "</dd></div>" +
+                        "<div><dt>Local name</dt><dd class=\"mono\">" + esc(d.hostname || "—") + "</dd></div>" +
+                        "<div><dt>LAN address</dt><dd class=\"mono\">" + esc(d.lan_ip || "—") + "</dd></div>" +
+                        "<div><dt>Firmware</dt><dd class=\"mono\">" + esc(d.firmware || "—") + "</dd></div>" +
+                        "<div><dt>Last sync</dt><dd>" + esc(ago(d.last_seen)) + "</dd></div>" +
+                        "<div><dt>Added</dt><dd>" + esc(d.claimed_at ? stamp(d.claimed_at) : "—") + "</dd></div>" +
+                    "</dl>" +
+                    (url ? '<p class="hint">"Open on your network" works only from the same network as the device.</p>' : "") +
+                "</section>" +
+                '<section class="card card--danger">' +
+                    '<h2 class="card__title">Remove device</h2>' +
+                    '<p class="muted">Takes it out of your account and deletes its saved configs. ' +
+                    "It shows a new claim code so it can be added again.</p>" +
+                    '<button class="btn btn--danger btn--small" onclick="releaseDevice()">Remove ' + esc(d.name) + "</button>" +
+                "</section>" +
+            "</aside>" +
+        "</div>";
+}
+
+var deviceView = mount(document.getElementById("device"),
+    { device: null, configs: [], missing: false, renaming: false }, deviceTemplate);
+
+function openDevice(id, quiet) {
+    if (!quiet && (!deviceView.device || deviceView.device.id !== id)) {
+        deviceView.device = null;
+        deviceView.configs = [];
+        deviceView.missing = false;
+        deviceView.renaming = false;
+    }
+    /* The device list holds the details; configs come separately. */
+    return Promise.all([api("devices"), api("configs", { device_id: id })]).then(function (res) {
+        var d = res[0].devices.filter(function (x) { return x.id === id; })[0];
+        deviceView.device = d || null;
+        deviceView.missing = !d;
+        deviceView.configs = res[1].configs;
+    }).catch(function (e) {
+        deviceView.missing = true;
+        if (!quiet) notify(e);
+    });
+}
+
+function saveName(event) {
+    event.preventDefault();
+    var name = event.target.name.value;
+    api("rename", { device_id: deviceView.device.id, name: name }).then(function (res) {
+        deviceView.device = res.device;
+        deviceView.renaming = false;
+        notify("Renamed");
+    }).catch(notify);
+}
+
+function uploadConfig(event) {
+    var file = event.target.files[0];
+    if (!file) return;
+    file.text().then(function (text) {
+        var data;
+        try { data = JSON.parse(text); } catch (e) { throw new Error("That file is not JSON"); }
+        if (!data || data.format !== GRAPH_FORMAT) throw new Error("That is not a neoGraph graph file");
+        return api("upload", {
+            device_id: deviceView.device.id,
+            label: file.name.replace(/\.json$/i, ""),
+            config: data
+        });
+    }).then(function () {
+        notify("Uploaded");
+        return openDevice(deviceView.device.id, true);
+    }).catch(notify);
+    event.target.value = "";
+}
+
+function downloadConfig(id) {
+    api("config", { config_id: id }).then(function (res) {
+        var c = res.config;
+        downloadJson(slug(deviceView.device.name) + "-" + c.created_at.slice(0, 10) + "-" + c.id + ".json", c.data);
+    }).catch(notify);
+}
+
+function pushConfig(id) {
+    api("push", { device_id: deviceView.device.id, config_id: id }).then(function (res) {
+        deviceView.device = res.device;
+        notify("Sent — the device applies it on its next sync");
+    }).catch(notify);
+}
+
+function deleteConfig(id) {
+    if (!confirm("Delete this config? This cannot be undone.")) return;
+    api("delete_config", { config_id: id }).then(function () {
+        deviceView.configs = deviceView.configs.filter(function (c) { return c.id !== id; });
+        notify("Deleted");
+    }).catch(notify);
+}
+
+function releaseDevice() {
+    var d = deviceView.device;
+    if (!confirm("Remove " + d.name + " from your account? Its saved configs are deleted.")) return;
+    api("release", { device_id: d.id }).then(function () {
+        notify(d.name + " removed");
+        location.hash = "#/";
+    }).catch(notify);
+}
