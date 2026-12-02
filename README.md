@@ -98,7 +98,8 @@ a browser `sessions` row: users are signed in, and devices are not browsers.
 | `env` | `SMALLINT` | 0 staging / 1 production |
 | `board_id` | `TEXT` | the RP2350's unique id, upper-case hex; `UNIQUE (env, board_id)` |
 | `owner_id` | `UUID` → `auth.users(id)` | `NULL` = unclaimed; `ON DELETE SET NULL` |
-| `name` | `TEXT` | set when claimed; `''` while unclaimed |
+| `name` | `TEXT` | set when claimed (the user's, else `device_name`); `''` while unclaimed |
+| `device_name` | `TEXT` | the name the device calls itself (its own settings, later its access point's SSID); shown under "On your network". `db/002_device_name.sql` |
 | `token_hash` | `TEXT` | salted SHA-256 of the device token (never stored raw) |
 | `claim_code_hash` | `TEXT` | salted SHA-256 of the current claim code; `NULL` once claimed |
 | `claim_expires_at` | `TIMESTAMPTZ` | |
@@ -145,7 +146,7 @@ Both take `POST` JSON with an `action`. Responses are JSON; errors are
 `delete_config {config_id}`. Every call also sends `env`.
 
 **`pv-device`** — the device sends `env`, `board_id`, `token`, `firmware`,
-`lan_ip`, `hostname` with every call.
+`lan_ip`, `hostname`, `device_name` with every call.
 
 - `register` → `{ device_token?, claimed, claim_code?, claim_expires_at?, poll_seconds }`.
   A `token` of 64 lower-case hex digits is the device's own and is kept;
@@ -158,8 +159,8 @@ Both rate-limit through the blog's shared `rate_limits` table, under their own
 
 ## Setup (once)
 
-1. **Schema** — run `db/001_devices.sql` in the Supabase SQL editor (the
-   "website" project).
+1. **Schema** — run `db/001_devices.sql`, then `db/002_device_name.sql`, in
+   the Supabase SQL editor (the "website" project).
 2. **Functions** — deploy with JWT verification off (see `supabase/config.toml`):
    ```bash
    supabase functions deploy pv-api --no-verify-jwt
@@ -202,7 +203,7 @@ ui/
   layout.html  layout.css  layout.js  reactivity.js  demo.js  favicon.svg
   comps/   toast  bar  signin  devices  adddevice  device
 make/      tpl.mk  js.map  js.dev.map  web.map
-db/        001_devices.sql
+db/        001_devices.sql  002_device_name.sql
 supabase/  config.toml  functions/pv-api  functions/pv-device
 tools/     fake-device.mjs
 ```

@@ -153,7 +153,7 @@ function localApi(action, p) {
     }
     function pub(d) {
         return {
-            id: d.id, board_id: d.board_id, name: d.name, firmware: d.firmware,
+            id: d.id, board_id: d.board_id, name: d.name, device_name: d.device_name, firmware: d.firmware,
             lan_ip: d.lan_ip, hostname: d.hostname, desired_config_id: d.desired_config_id,
             applied_config_id: d.applied_config_id, claimed_at: d.claimed_at,
             first_seen: d.first_seen, last_seen: d.last_seen
@@ -173,7 +173,7 @@ function localApi(action, p) {
         case "nearby":
             return {
                 devices: devices.filter(function (d) { return !d.owner_id; }).map(function (d) {
-                    return { id: d.id, board_id: d.board_id, firmware: d.firmware, last_seen: d.last_seen, demo_code: d.claim_code };
+                    return { id: d.id, board_id: d.board_id, device_name: d.device_name, firmware: d.firmware, last_seen: d.last_seen, demo_code: d.claim_code };
                 })
             };
 
@@ -185,7 +185,7 @@ function localApi(action, p) {
             })[0];
             if (!d) throw new Error("no device is showing that code");
             d.owner_id = me;
-            d.name = String(p.name || "").trim() || "neoGraph " + d.board_id.slice(-4);
+            d.name = String(p.name || "").trim() || d.device_name || "neoGraph " + d.board_id.slice(-4);
             d.claimed_at = new Date().toISOString();
             saveLocal("pv_devices", devices);
             return { device: pub(d) };

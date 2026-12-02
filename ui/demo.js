@@ -3,7 +3,7 @@
    offline demo opens with something to look at. Never overwrites what
    is there. Bump DEMO_VERSION when the shapes change, to reseed. */
 
-var DEMO_VERSION = 1;
+var DEMO_VERSION = 2;
 
 function demoGraph(nodes, messages) {
     return {
@@ -24,19 +24,19 @@ function seedDemo() {
     function minsAgo(m) { return new Date(now - m * 60000).toISOString(); }
 
     if (!localStorage.getItem("pv_devices")) saveLocal("pv_devices", [
-        { id: 1, board_id: "E66118604B2F3A21", owner_id: "local-user", name: "Workshop lights",
+        { id: 1, board_id: "E66118604B2F3A21", device_name: "Q7RK", owner_id: "local-user", name: "Workshop lights",
           firmware: "0.9.2", lan_ip: "192.168.1.50", hostname: "neograph-3a21.local",
           desired_config_id: 2, applied_config_id: 2, claimed_at: minsAgo(60 * 24 * 12),
           first_seen: minsAgo(60 * 24 * 12), last_seen: minsAgo(0.2), claim_code: null },
-        { id: 2, board_id: "E66118604B4C7D90", owner_id: "local-user", name: "Greenhouse sensors",
+        { id: 2, board_id: "E66118604B4C7D90", device_name: "H2WD", owner_id: "local-user", name: "Greenhouse sensors",
           firmware: "0.9.1", lan_ip: "192.168.1.73", hostname: "neograph-7d90.local",
           desired_config_id: 4, applied_config_id: 4, claimed_at: minsAgo(60 * 24 * 40),
           first_seen: minsAgo(60 * 24 * 40), last_seen: minsAgo(60 * 5), claim_code: null },
-        { id: 3, board_id: "E66118604B9915C4", owner_id: "local-user", name: "Desk macro pad",
+        { id: 3, board_id: "E66118604B9915C4", device_name: null, owner_id: "local-user", name: "Desk macro pad",
           firmware: "0.9.2", lan_ip: "192.168.1.81", hostname: null,
           desired_config_id: null, applied_config_id: null, claimed_at: minsAgo(60 * 3),
           first_seen: minsAgo(60 * 3), last_seen: minsAgo(0.5), claim_code: null },
-        { id: 4, board_id: "E66118604BA0E7F2", owner_id: null, name: "",
+        { id: 4, board_id: "E66118604BA0E7F2", device_name: "M4XP", owner_id: null, name: "",
           firmware: "0.9.2", lan_ip: "192.168.1.92", hostname: "neograph-e7f2.local",
           desired_config_id: null, applied_config_id: null, claimed_at: null,
           first_seen: minsAgo(2), last_seen: minsAgo(0.3), claim_code: "K7Q-4MX" }

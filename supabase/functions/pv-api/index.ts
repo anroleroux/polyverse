@@ -7,7 +7,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 //
 //   devices                          the caller's devices
 //   nearby                           unclaimed devices seen lately from the caller's public IP
-//   claim          code, name        claim a device by the code it shows
+//   claim          code, name?       claim a device by the code it shows (no name: the device's own)
 //   rename         device_id, name
 //   release        device_id         remove a device from the account (deletes its configs)
 //   configs        device_id         saved configs, newest first (no bodies)
@@ -92,7 +92,7 @@ function summary(config: Record<string, unknown>) {
   };
 }
 
-const DEVICE_COLS = 'id, board_id, name, firmware, lan_ip, hostname, desired_config_id, applied_config_id, claimed_at, first_seen, last_seen';
+const DEVICE_COLS = 'id, board_id, name, device_name, firmware, lan_ip, hostname, desired_config_id, applied_config_id, claimed_at, first_seen, last_seen';
 
 Deno.serve(async (req: Request): Promise<Response> => {
   const CORS = corsFor(req);
@@ -152,7 +152,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const rawIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown';
       const since = new Date(Date.now() - NEARBY_WINDOW_MS).toISOString();
       const { data } = await db.from('pv_devices')
-        .select('id, board_id, firmware, last_seen')
+        .select('id, board_id, device_name, firmware, last_seen')
         .eq('env', env).is('owner_id', null)
         .eq('ip_hash', await hashValue(rawIp)).gte('last_seen', since)
         .order('last_seen', { ascending: false }).limit(20);
@@ -166,12 +166,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
       }
       const code = normaliseCode(str(body.code, 20));
       if (code.length !== 6) return json({ error: 'a claim code is 6 letters and digits' }, 400);
-      const { data: matches } = await db.from('pv_devices').select('id, board_id')
+      const { data: matches } = await db.from('pv_devices').select('id, board_id, device_name')
         .eq('env', env).is('owner_id', null)
         .eq('claim_code_hash', await hashValue('claim:' + code))
         .gt('claim_expires_at', new Date().toISOString()).limit(2);
       if (!matches || matches.length !== 1) return json({ error: 'no device is showing that code' }, 404);
-      const name = str(body.name, 60) || 'neoGraph ' + matches[0].board_id.slice(-4);
+      // No name given: the one the device calls itself, else from its board id.
+      const name = str(body.name, 60) || matches[0].device_name || 'neoGraph ' + matches[0].board_id.slice(-4);
       await db.from('pv_devices').update({
         owner_id: user.id, name, claimed_at: new Date().toISOString(),
         claim_code_hash: null, claim_expires_at: null,

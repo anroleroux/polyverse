@@ -2,7 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 // pv-device — the API a neoGraph device (or tools/fake-device.mjs) talks to.
 //
-// POST JSON { action, env, board_id, token?, firmware?, lan_ip?, hostname?, ... }
+// POST JSON { action, env, board_id, token?, firmware?, lan_ip?, hostname?, device_name?, ... }
 //
 //   register  First contact, and recovery. A device may bring its own secret
 //             token (64 hex digits: neoGraph firmware derives one from its chip,
@@ -155,6 +155,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     firmware: str(body.firmware, 40),
     lan_ip:   lanIp && IPV4_RE.test(lanIp) ? lanIp : null,
     hostname: str(body.hostname, 63),
+    device_name: str(body.device_name, 31),
     ip_hash:  ipHash,
     last_seen: new Date().toISOString(),
   };

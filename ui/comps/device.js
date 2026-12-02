@@ -67,6 +67,7 @@ function deviceTemplate(state) {
                     '<h2 class="card__title">Details</h2>' +
                     '<dl class="facts facts--rows">' +
                         "<div><dt>Board id</dt><dd class=\"mono\">" + esc(d.board_id) + "</dd></div>" +
+                        "<div><dt>Device name</dt><dd class=\"mono\">" + esc(d.device_name || "—") + "</dd></div>" +
                         "<div><dt>Local name</dt><dd class=\"mono\">" + esc(d.hostname || "—") + "</dd></div>" +
                         "<div><dt>LAN address</dt><dd class=\"mono\">" + esc(d.lan_ip || "—") + "</dd></div>" +
                         "<div><dt>Firmware</dt><dd class=\"mono\">" + esc(d.firmware || "—") + "</dd></div>" +

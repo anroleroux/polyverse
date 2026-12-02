@@ -12,6 +12,7 @@
 //   --board <hex>    board id, 8-32 hex digits (default: random, remembered by --name)
 //   --name <name>    a label for this fake device's state file (default "fake")
 //   --ip <a.b.c.d>   LAN address to report (default 192.168.1.<random>)
+//   --device-name <n> the name it calls itself (default: four characters from its board id)
 //   --once           register and sync once, then exit
 //
 // The device's secret token and current graph are kept in
@@ -48,6 +49,7 @@ const identity = () => ({
   firmware: '0.9.2-fake',
   lan_ip: state.lan_ip,
   hostname: `neograph-${state.board_id.slice(-4).toLowerCase()}.local`,
+  device_name: args['device-name'] || state.board_id.slice(-4),
 });
 
 async function call(action, extra = {}) {
