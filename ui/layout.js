@@ -39,6 +39,7 @@ function nextLocalId(model) {
 /* ---- Config ---- */
 
 var ONLINE_SECONDS = 90;        /* a device that synced this recently is "online" */
+var SYNC_SECONDS = 30;          /* pv-device's poll_seconds: a device that hasn't said how often it syncs */
 var GRAPH_FORMAT = "neograph-graph";
 
 //online-start
@@ -158,6 +159,14 @@ function pretendSync(deviceId, configId) {
 /* The offline stand-in for pv-api. Same actions, same shapes. */
 function localApi(action, p) {
     var devices = loadLocal("pv_devices");
+    /* The demo's live devices sync on schedule, every sync_seconds. */
+    var now = Date.now();
+    devices.forEach(function (d) {
+        if (!d.demo_live) return;
+        var every = syncSeconds(d) * 1000, then = new Date(d.last_seen).getTime();
+        if (now - then >= every) d.last_seen = new Date(then + Math.floor((now - then) / every) * every).toISOString();
+    });
+    saveLocal("pv_devices", devices);
     var configs = loadLocal("pv_configs");
     var me = "local-user";
 
@@ -177,7 +186,7 @@ function localApi(action, p) {
     function pub(d) {
         return {
             id: d.id, board_id: d.board_id, name: d.name, device_name: d.device_name, firmware: d.firmware,
-            lan_ip: d.lan_ip, hostname: d.hostname, desired_config_id: d.desired_config_id,
+            lan_ip: d.lan_ip, hostname: d.hostname, sync_seconds: d.sync_seconds, desired_config_id: d.desired_config_id,
             applied_config_id: d.applied_config_id, claimed_at: d.claimed_at,
             first_seen: d.first_seen, last_seen: d.last_seen
         };
@@ -352,6 +361,11 @@ function secondsSince(iso) {
     return iso ? (Date.now() - new Date(iso).getTime()) / 1000 : Infinity;
 }
 
+/* How often a device syncs: what it last said, else pv-device's default. */
+function syncSeconds(device) {
+    return device.sync_seconds > 0 ? device.sync_seconds : SYNC_SECONDS;
+}
+
 function isOnline(device) {
     return secondsSince(device.last_seen) < ONLINE_SECONDS;
 }
@@ -502,13 +516,37 @@ window.addEventListener("hashchange", function () {
 });
 
 /* Keep "online"/"last seen" fresh, and pick up syncs, without a reload. */
-setInterval(function () {
+var refreshedAt = 0;
+
+function refreshQuietly() {
     if (session.status !== "in" || document.hidden) return;
+    refreshedAt = Date.now();
     if (route.name === "devices") loadDevices(true);
     /* Not while a name is being typed: a re-render would throw it away. */
     if (route.name === "device" && !deviceView.renaming && !deviceView.renamingId) openDevice(route.id, true);
     if (route.name === "library" && !libraryView.renamingId) openLibrary(true);
-}, 20000);
+}
+
+setInterval(refreshQuietly, 20000);
+
+/* And soon after a shown device's next sync is due, so its countdown starts
+   again from full: a couple of seconds after, then every few seconds for a
+   while if the sync is late. */
+var SYNC_GRACE_S = 2;
+var SYNC_RETRY_S = 5;
+var SYNC_WATCH_S = 30;
+
+setInterval(function () {
+    if (Date.now() - refreshedAt < SYNC_RETRY_S * 1000) return;
+    var shown = route.name === "devices" ? devicesView.list
+        : route.name === "device" && deviceView.device ? [deviceView.device] : [];
+    var due = shown.some(function (d) {
+        if (!isOnline(d)) return false;
+        var late = secondsSince(d.last_seen) - syncSeconds(d);
+        return late > SYNC_GRACE_S && late < SYNC_GRACE_S + SYNC_WATCH_S;
+    });
+    if (due) refreshQuietly();
+}, 1000);
 
 route = parseRoute();
 if (typeof seedDemo === "function") seedDemo();

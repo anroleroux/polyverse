@@ -50,6 +50,7 @@ const identity = () => ({
   lan_ip: state.lan_ip,
   hostname: `neograph-${state.board_id.slice(-4).toLowerCase()}.local`,
   device_name: args['device-name'] || state.board_id.slice(-4),
+  sync_seconds: 30,
 });
 
 async function call(action, extra = {}) {

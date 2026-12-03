@@ -2,8 +2,19 @@
 
 function statusPill(device) {
     return isOnline(device)
-        ? '<span class="pill pill--on"><span class="dot"></span>Online</span>'
+        ? '<span class="status"><span class="pill pill--on"><span class="dot"></span>Online</span>' + syncBar(device) + "</span>"
         : '<span class="pill"><span class="dot"></span>Seen ' + esc(ago(device.last_seen)) + "</span>";
+}
+
+/* Under Online: time to the next sync. Full when the device last synced, it
+   runs out to the left by the time the next one is due (its sync_seconds after
+   last_seen). A CSS animation does the running, started part-way through (a
+   negative delay), so a re-render carries on where it was. */
+function syncBar(device) {
+    var every = syncSeconds(device);
+    var gone = Math.max(0, secondsSince(device.last_seen));
+    return '<span class="sync" title="Syncs every ' + every + ' s">' +
+        '<span class="sync__left" style="animation-duration:' + every + "s;animation-delay:-" + gone.toFixed(1) + 's"></span></span>';
 }
 
 function syncNote(device) {

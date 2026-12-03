@@ -2,7 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 // pv-device — the API a neoGraph device (or tools/fake-device.mjs) talks to.
 //
-// POST JSON { action, env, board_id, token?, firmware?, lan_ip?, hostname?, device_name?, ... }
+// POST JSON { action, env, board_id, token?, firmware?, lan_ip?, hostname?, device_name?, sync_seconds?, ... }
 //
 //   register  First contact, and recovery. A device may bring its own secret
 //             token (64 hex digits: neoGraph firmware derives one from its chip,
@@ -159,6 +159,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
     ip_hash:  ipHash,
     last_seen: new Date().toISOString(),
   };
+  // How often it syncs (its own period, else poll_seconds); a sync says, a
+  // register may not, so it is only overwritten when sent.
+  const syncSeconds = Number(body.sync_seconds);
+  if (Number.isInteger(syncSeconds) && syncSeconds >= 1 && syncSeconds <= 65535) {
+    (report as Record<string, unknown>).sync_seconds = syncSeconds;
+  }
 
   const { data: device } = await db.from('pv_devices')
     .select('id, owner_id, name, token_hash, claim_expires_at, claim_code_hash, desired_config_id, applied_config_id')

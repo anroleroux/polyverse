@@ -147,6 +147,7 @@ a browser `sessions` row: users are signed in, and devices are not browsers.
 | `firmware` | `TEXT` | reported by the device |
 | `lan_ip` | `TEXT` | the device's IPv4 address on its LAN |
 | `hostname` | `TEXT` | its mDNS name, e.g. `neograph-a1b2.local` |
+| `sync_seconds` | `INTEGER` | how often the device syncs (its own period, else `poll_seconds`), as it last said; the countdown under Online. `NULL`: not reported (older firmware), taken as 30. `db/004_sync_seconds.sql` |
 | `ip_hash` | `TEXT` | salted hash of its public IP, for "nearby" |
 | `desired_config_id` | `BIGINT` → `pv_configs(id)` | config the user sent (the device's own or a library one); `ON DELETE SET NULL` |
 | `applied_config_id` | `BIGINT` → `pv_configs(id)` | config the device confirmed; `ON DELETE SET NULL` |
@@ -204,12 +205,13 @@ again),
 call also sends `env`.
 
 **`pv-device`** — the device sends `env`, `board_id`, `token`, `firmware`,
-`lan_ip`, `hostname`, `device_name` with every call.
+`lan_ip`, `hostname`, `device_name` with every call, and a sync adds
+`sync_seconds` (how often it syncs).
 
 - `register` → `{ device_token?, claimed, claim_code?, claim_expires_at?, poll_seconds }`.
   A `token` of 64 lower-case hex digits is the device's own and is kept;
   `device_token` comes back only when one is issued instead — keep it.
-- `sync { backup?, applied_config_id? }` →
+- `sync { sync_seconds?, backup?, applied_config_id? }` →
   `{ claimed, name, claim_code?, claim_expires_at?, config?: { id, data }, backed_up, poll_seconds }`.
 
 Both rate-limit through the blog's shared `rate_limits` table, under their own
@@ -217,8 +219,8 @@ Both rate-limit through the blog's shared `rate_limits` table, under their own
 
 ## Setup (once)
 
-1. **Schema** — run `db/001_devices.sql`, `db/002_device_name.sql` and
-   `db/003_library.sql`, in order, in the Supabase SQL editor (the "website"
+1. **Schema** — run `db/001_devices.sql`, `db/002_device_name.sql`,
+   `db/003_library.sql` and `db/004_sync_seconds.sql`, in order, in the Supabase SQL editor (the "website"
    project).
 2. **Functions** — deploy with JWT verification off (see `supabase/config.toml`):
    ```bash
@@ -262,7 +264,7 @@ ui/
   layout.html  layout.css  layout.js  reactivity.js  demo.js  favicon.svg
   comps/   toast  bar  signin  devices  adddevice  device  library  editor
 make/      tpl.mk  js.map  js.dev.map  web.map
-db/        001_devices.sql  002_device_name.sql  003_library.sql
+db/        001_devices.sql  002_device_name.sql  003_library.sql  004_sync_seconds.sql
 supabase/  config.toml  functions/pv-api  functions/pv-device
 tools/     fake-device.mjs
 ```

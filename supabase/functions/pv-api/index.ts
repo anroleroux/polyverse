@@ -112,7 +112,7 @@ function summary(config: Record<string, unknown>) {
   };
 }
 
-const DEVICE_COLS = 'id, board_id, name, device_name, firmware, lan_ip, hostname, desired_config_id, applied_config_id, claimed_at, first_seen, last_seen';
+const DEVICE_COLS = 'id, board_id, name, device_name, firmware, lan_ip, hostname, sync_seconds, desired_config_id, applied_config_id, claimed_at, first_seen, last_seen';
 
 Deno.serve(async (req: Request): Promise<Response> => {
   const CORS = corsFor(req);
