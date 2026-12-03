@@ -29,33 +29,31 @@ function configRow(c, device, renamingId) {
     "</li>";
 }
 
-/* The device's library card: the library config it runs or waits for, and a
-   switch to another. */
+/* The device's library card: add a copy of a library config to its configs,
+   to send from there. A device switched to a library config before copies
+   came in still shows which. */
 function libraryCard(d, library) {
     function find(id) { return library.filter(function (c) { return c.id === id; })[0]; }
     var running = find(d.applied_config_id);
     var waiting = d.desired_config_id !== d.applied_config_id ? find(d.desired_config_id) : null;
-
-    var now = running
-        ? '<p class="running">Running <strong>' + esc(running.label) + "</strong></p>"
-        : '<p class="running muted">Not running a library config.</p>';
+    var now = "";
+    if (running) now += '<p class="running">Running <strong>' + esc(running.label) + "</strong> from the library</p>";
     if (waiting) now += '<p class="running">Switching to <strong>' + esc(waiting.label) + '</strong><span class="tag tag--warn">Waiting for device</span></p>';
 
-    var choices = library.filter(function (c) { return c.id !== d.desired_config_id; });
-    var switcher = choices.length
-        ? '<form class="switcher" onsubmit="switchConfig(event)">' +
+    var add = library.length
+        ? '<form class="switcher" onsubmit="addFromLibrary(event)">' +
               '<select class="select" name="config" aria-label="Library config" required>' +
                   '<option value="">Choose a config…</option>' +
-                  choices.map(function (c) { return '<option value="' + c.id + '">' + esc(c.label) + "</option>"; }).join("") +
+                  library.map(function (c) { return '<option value="' + c.id + '">' + esc(c.label) + "</option>"; }).join("") +
               "</select>" +
-              '<button class="btn btn--primary btn--small" type="submit">Switch</button>' +
+              '<button class="btn btn--primary btn--small" type="submit">Add</button>' +
           "</form>"
-        : '<p class="hint">' + (library.length ? "That is the only config in your library. " : "Your library is empty. ") +
-          '<a href="#/library">Open the library</a> to add more.</p>';
+        : '<p class="hint">Your library is empty. <a href="#/library">Open the library</a> to add configs.</p>';
 
     return '<section class="card">' +
         '<div class="card__row"><h2 class="card__title">Library</h2><a class="btn btn--ghost btn--small" href="#/library">Manage</a></div>' +
-        now + switcher +
+        '<p class="running muted">Add a library config to this device\'s configs, then send it from there.</p>' +
+        now + add +
     "</section>";
 }
 
@@ -188,11 +186,13 @@ function pushConfig(id) {
     }).catch(notify);
 }
 
-function switchConfig(event) {
+function addFromLibrary(event) {
     event.preventDefault();
     var id = Number(event.target.config.value);
     if (!id) return;
-    pushConfig(id);
+    addToDevice(id, deviceView.device.id).then(function () {
+        return openDevice(deviceView.device.id, true);
+    });
 }
 
 function keepInLibrary(id) {

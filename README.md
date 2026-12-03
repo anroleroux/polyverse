@@ -16,8 +16,8 @@ core, and an `awk`-based Makefile that composes everything into one static
 
 - Web app: magic-link sign-in, device list, add device (nearby + claim code),
   device page (rename, configs, upload, download, send to device, remove),
-  and a config library: configs of your own, for any device, which a device
-  can be switched between. Configs are edited in place with neoGraph's own
+  and a config library: configs of your own, which can be duplicated and
+  added to any device's configs, to send from there. Configs are edited in place with neoGraph's own
   graph and settings views (see "The editor").
 - Backend: `pv_devices` and `pv_configs` tables, the `pv-api` (user) and
   `pv-device` (device) edge functions.
@@ -172,10 +172,14 @@ last backup; the newest 50 backups per device are kept. Uploads are never
 pruned.
 
 **The library** is the user's own shelf of configs, up to 200 per user, not
-tied to a device. Any of their devices can be switched to one (`push`); the
-device fetches it on its next sync like any other config. Releasing a device
-deletes its own configs but not the library. Deleting a library config clears
-it from devices waiting for or running it (`ON DELETE SET NULL`).
+tied to a device. The app doesn't send a library config to a device: "Add to
+device" copies it into the device's configs as an upload (`config`, then
+`upload`), and the device page sends that. So a device's list shows what it
+can run, and editing the library copy doesn't change a device. "Duplicate"
+is `library_add {config_id}`. Releasing a device deletes its own configs but
+not the library. `push` still takes a library config (devices switched to
+one before copies came in); deleting it clears it from devices waiting for
+or running it (`ON DELETE SET NULL`).
 
 The offline build keeps the same rows in localStorage under `pv_devices` and
 `pv_configs` (plus `pv_user`, the locally signed-in user, and

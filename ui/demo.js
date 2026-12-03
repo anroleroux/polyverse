@@ -3,7 +3,7 @@
    offline demo opens with something to look at. Never overwrites what
    is there. Bump DEMO_VERSION when the shapes change, to reseed. */
 
-var DEMO_VERSION = 4;
+var DEMO_VERSION = 5;
 
 function demoGraph(nodes, messages) {
     return {
@@ -34,7 +34,7 @@ function seedDemo() {
           first_seen: minsAgo(60 * 24 * 40), last_seen: minsAgo(60 * 5), claim_code: null },
         { id: 3, board_id: "E66118604B9915C4", device_name: null, owner_id: "local-user", name: "Desk macro pad",
           firmware: "0.9.2", lan_ip: "192.168.1.81", hostname: null,
-          desired_config_id: 6, applied_config_id: 6, claimed_at: minsAgo(60 * 3),
+          desired_config_id: 7, applied_config_id: 7, claimed_at: minsAgo(60 * 3),
           first_seen: minsAgo(60 * 3), last_seen: minsAgo(0.5), claim_code: null },
         { id: 4, board_id: "E66118604BA0E7F2", device_name: "M4XP", owner_id: null, name: "",
           firmware: "0.9.2", lan_ip: "192.168.1.92", hostname: "neograph-e7f2.local",
@@ -142,6 +142,24 @@ function seedDemo() {
                 "a2 01 00 05 07 00 00 80 00 00 04 00"
             ]) },
         { id: 6, device_id: null, owner_id: "local-user", source: 3, label: "macro-pad-default", created_by: "local-user", created_at: minsAgo(60 * 24 * 9),
+          config: demoGraph([
+                {id: 1, type: "gpi", label: "Key 1"},
+                {id: 2, type: "gpi", label: "Key 2"},
+                {id: 3, type: "keyboard", label: "Keys"}
+            ], [
+                "31 00 00 01 02 03 02",
+                "a0 00 00 01 05 4b 65 79 20 31",
+                "a1 00 00 01 04 ff 38 00 00",
+                "31 00 00 02 02 00 02",
+                "a0 00 00 02 05 4b 65 79 20 32",
+                "a1 00 00 02 04 ff 38 00 78",
+                "23 01 00 03 06 00 01 00 00 00 28",
+                "a0 00 00 03 04 4b 65 79 73",
+                "a1 00 00 03 04 00 64 00 3c",
+                "a2 00 00 03 04 f7 f5 77 f5"
+            ]) },
+        /* The macro pad runs its own copy of it, added from the library. */
+        { id: 7, device_id: 3, owner_id: null, source: 1, label: "macro-pad-default", created_by: "local-user", created_at: minsAgo(60 * 2),
           config: demoGraph([
                 {id: 1, type: "gpi", label: "Key 1"},
                 {id: 2, type: "gpi", label: "Key 2"},

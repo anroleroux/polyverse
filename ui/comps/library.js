@@ -1,4 +1,8 @@
-/* ---- library — your own shelf of configs, for any of your devices ---- */
+/* ---- library — your own shelf of configs, for any of your devices ----
+   A library config isn't sent to a device from here: "Add to device" copies it
+   into that device's configs (an upload), and the device page sends it. So a
+   device's list shows what it can run, and editing the library copy later
+   doesn't change what a device has. */
 
 /* Where a library config is in use: "<name> on device" / "<name> waiting". */
 function libraryUse(c, devices) {
@@ -25,8 +29,7 @@ function configLabel(c, renamingId, extra) {
 
 function libraryRow(c, state) {
     var use = libraryUse(c, state.devices);
-    var free = state.devices.filter(function (d) { return d.desired_config_id !== c.id; });
-    var options = free.map(function (d) {
+    var options = state.devices.map(function (d) {
         return '<option value="' + d.id + '">' + esc(d.name) + "</option>";
     }).join("");
     return '<li class="config">' +
@@ -39,9 +42,10 @@ function libraryRow(c, state) {
             "</div>" +
         "</div>" +
         '<div class="config__actions">' +
-            (options ? '<select class="select" aria-label="Use on a device" onchange="useLibraryConfig(' + c.id + ', this)">' +
-                '<option value="">Use on…</option>' + options + "</select>" : "") +
+            (options ? '<select class="select" aria-label="Add to a device" onchange="addToDevice(' + c.id + ', Number(this.value), this)">' +
+                '<option value="">Add to device…</option>' + options + "</select>" : "") +
             '<a class="btn btn--small" href="#/edit/' + c.id + '">Edit</a>' +
+            '<button class="btn btn--ghost btn--small" onclick="duplicateLibraryConfig(' + c.id + ')">Duplicate</button>' +
             '<button class="btn btn--ghost btn--small" onclick="downloadLibraryConfig(' + c.id + ')">Download</button>' +
             '<button class="btn btn--ghost btn--small btn--danger" onclick="deleteLibraryConfig(' + c.id + ', this)">Delete</button>' +
         "</div>" +
@@ -51,7 +55,7 @@ function libraryRow(c, state) {
 function libraryTemplate(state) {
     var head = '<div class="page-head">' +
         "<div><h1 class=\"page-title\">Library</h1>" +
-        '<p class="page-sub">Configs of your own, for any of your devices. Switch a device to one here or on its page.</p></div>' +
+        '<p class="page-sub">Configs of your own, for any of your devices. Add one to a device, then send it from the device\'s page.</p></div>' +
         '<div class="page-actions">' +
             '<label class="btn">Upload graph file' +
                 '<input type="file" accept=".json,application/json" hidden onchange="uploadLibraryConfig(event)">' +
@@ -128,17 +132,27 @@ function uploadLibraryConfig(event) {
     event.target.value = "";
 }
 
-function useLibraryConfig(id, select) {
-    var deviceId = Number(select.value);
-    if (!deviceId) return;
-    var d = libraryView.devices.filter(function (x) { return x.id === deviceId; })[0];
-    api("push", { device_id: deviceId, config_id: id }).then(function () {
-        notify("Sent to " + (d ? d.name : "the device") + " — it switches on its next sync");
+/* Copy library config `id` into device `deviceId`'s configs, under the same
+   name. Not sent: the device page does that. `select`, if given, is reset. */
+function addToDevice(id, deviceId, select) {
+    if (select) select.value = "";
+    if (!deviceId) return Promise.resolve();
+    return api("config", { config_id: id }).then(function (res) {
+        return api("upload", { device_id: deviceId, label: res.config.label, config: res.config.data });
+    }).then(function (res) {
+        var d = (libraryView.devices.concat(deviceView.device ? [deviceView.device] : []))
+            .filter(function (x) { return x.id === deviceId; })[0];
+        notify("Added to " + (d ? d.name : "the device") + "'s configs — send it from there");
+        return res.config;
+    }).catch(notify);
+}
+
+function duplicateLibraryConfig(id) {
+    var c = libraryView.configs.filter(function (x) { return x.id === id; })[0];
+    api("library_add", { config_id: id, label: (c ? c.label : "Config") + " (copy)" }).then(function () {
+        notify("Duplicated");
         return openLibrary(true);
-    }).catch(function (e) {
-        select.value = "";
-        notify(e);
-    });
+    }).catch(notify);
 }
 
 function downloadLibraryConfig(id) {
