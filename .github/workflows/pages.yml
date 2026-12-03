@@ -58,6 +58,15 @@ jobs:
             make dev NEOGRAPH=neograph
           fi
 
+      # The build goes ahead without the editor; say so where it shows.
+      - name: Check the editor is in the build
+        run: |
+          if [ -f ui/dist/editor/index.html ]; then
+            echo "editor: built from anroleroux/neograph@${{ vars.NEOGRAPH_REF || 'main' }}"
+          else
+            echo "::warning::No config editor in this build: anroleroux/neograph@${{ vars.NEOGRAPH_REF || 'main' }} has no embedded mode. Set NEOGRAPH_REF to a branch that has it."
+          fi
+
       - uses: actions/configure-pages@v5
 
       - uses: actions/upload-pages-artifact@v3
