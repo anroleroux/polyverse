@@ -24,7 +24,7 @@ function configRow(c, device, renamingId) {
             '<button class="btn btn--ghost btn--small" onclick="keepInLibrary(' + c.id + ')">Add to library</button>' +
             (c.id === device.desired_config_id ? "" :
                 '<button class="btn btn--small" onclick="pushConfig(' + c.id + ')">Send to device</button>') +
-            '<button class="btn btn--ghost btn--small btn--danger" onclick="deleteConfig(' + c.id + ')" aria-label="Delete">Delete</button>' +
+            '<button class="btn btn--ghost btn--small btn--danger" onclick="deleteConfig(' + c.id + ', this)">Delete</button>' +
         "</div>" +
     "</li>";
 }
@@ -62,7 +62,7 @@ function libraryCard(d, library) {
 function deviceTemplate(state) {
     var d = state.device;
     if (!d) {
-        return '<a class="back" href="#/">← Devices</a>' +
+        return backLink("#/", "Devices") +
             '<div class="empty">' + (state.missing ? "That device is not in your account." : "Loading…") + "</div>";
     }
 
@@ -74,14 +74,14 @@ function deviceTemplate(state) {
               '<button class="btn btn--ghost btn--small" type="button" onclick="deviceView.renaming = false">Cancel</button>' +
           "</form>"
         : '<h1 class="page-title">' + esc(d.name) +
-              ' <button class="icon-btn" onclick="deviceView.renaming = true" aria-label="Rename" title="Rename">✎</button></h1>';
+              " " + renameButton("deviceView.renaming = true") + "</h1>";
 
     var configs = state.configs.length
         ? '<ul class="configs">' + state.configs.map(function (c) { return configRow(c, d, state.renamingId); }).join("") + "</ul>"
         : '<p class="muted">No configs yet. The device backs up its graph when it syncs, or upload one exported from neoGraph.</p>';
 
     return '<div class="page-head">' +
-            '<div><a class="back" href="#/">← Devices</a>' + title +
+            "<div>" + backLink("#/", "Devices") + title +
             '<div class="page-sub">' + statusPill(d) + "</div></div>" +
             (url ? '<a class="btn btn--primary" href="' + esc(url) + '" target="_blank" rel="noopener">Open on your network ↗</a>' : "") +
         "</div>" +
@@ -114,7 +114,7 @@ function deviceTemplate(state) {
                     '<h2 class="card__title">Remove device</h2>' +
                     '<p class="muted">Takes it out of your account and deletes its saved configs. ' +
                     "It shows a new claim code so it can be added again.</p>" +
-                    '<button class="btn btn--danger btn--small" onclick="releaseDevice()">Remove ' + esc(d.name) + "</button>" +
+                    '<button class="btn btn--danger btn--small" onclick="releaseDevice(this)">Remove ' + esc(d.name) + "</button>" +
                 "</section>" +
             "</aside>" +
         "</div>";
@@ -202,17 +202,17 @@ function keepInLibrary(id) {
     }).catch(notify);
 }
 
-function deleteConfig(id) {
-    if (!confirm("Delete this config? This cannot be undone.")) return;
+function deleteConfig(id, button) {
+    if (!sure(button)) return;
     api("delete_config", { config_id: id }).then(function () {
         deviceView.configs = deviceView.configs.filter(function (c) { return c.id !== id; });
         notify("Deleted");
     }).catch(notify);
 }
 
-function releaseDevice() {
+function releaseDevice(button) {
     var d = deviceView.device;
-    if (!confirm("Remove " + d.name + " from your account? Its saved configs are deleted.")) return;
+    if (!sure(button)) return;
     api("release", { device_id: d.id }).then(function () {
         notify(d.name + " removed");
         location.hash = "#/";

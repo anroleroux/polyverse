@@ -209,6 +209,10 @@ h1, h2, p { margin: 0; }
     vertical-align: middle;
 }
 .icon-btn:hover { color: var(--text); background: var(--surface-2); }
+.icon-btn .icon { width: 18px; height: 18px; }
+
+/* An svgrepo icon (layout.js, Icons), sized by its context. */
+.icon { display: block; width: 1em; height: 1em; flex-shrink: 0; }
 
 .field { display: block; }
 .field__label { display: block; margin-bottom: var(--s2); font-size: var(--t-sm); font-weight: 500; }
@@ -311,7 +315,16 @@ h1, h2, p { margin: 0; }
     line-height: 1.2;
 }
 .page-sub { margin-top: var(--s1); color: var(--text-2); font-size: var(--t-sm); }
-.back { display: inline-block; margin-bottom: var(--s2); color: var(--text-2); font-size: var(--t-sm); }
+.back {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s2);
+    margin-bottom: var(--s2);
+    color: var(--text-2);
+    font-size: var(--t-sm);
+}
+.back:hover { color: var(--text); text-decoration: none; }
+.back .icon { width: 16px; height: 16px; }
 
 .grid {
     display: grid;
@@ -390,7 +403,10 @@ h1, h2, p { margin: 0; }
     padding: var(--s3) 0;
     border-top: 1px solid var(--line);
 }
-.config__label { font-weight: 500; }
+.config__main { flex: 1 1 180px; min-width: 0; }
+.config__label { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s1); font-weight: 500; }
+.config__label .tag { margin-left: var(--s1); }
+.page-title .icon-btn { margin-left: var(--s1); }
 .config__meta {
     display: flex;
     flex-wrap: wrap;
@@ -400,7 +416,7 @@ h1, h2, p { margin: 0; }
     color: var(--text-3);
     font-size: var(--t-xs);
 }
-.config__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s1); flex-shrink: 0; }
+.config__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s1); flex: 0 1 auto; max-width: 62%; }
 .config__label .rename { margin: 0; }
 .config__label .input { height: 32px; font-size: var(--t-sm); }
 .tag--library { background: var(--signal-soft); color: var(--signal); margin-left: 0; }
@@ -483,7 +499,7 @@ h1, h2, p { margin: 0; }
     .nav { gap: 0; }
     .nav__link { padding: var(--s1) var(--s2); }
     .bar__right .btn { padding: 0 var(--s2); }
-    .config__actions { justify-content: flex-start; }
+    .config__actions { justify-content: flex-start; max-width: none; }
     .editor-head { flex-direction: column; align-items: stretch; }
     .editor-head__actions { align-items: flex-start; }
     .editor__frame { height: calc(100dvh - 380px); min-height: 420px; }

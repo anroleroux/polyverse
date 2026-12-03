@@ -394,6 +394,41 @@ function slug(text) {
     return String(text).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "device";
 }
 
+/* ---- Icons ----
+   From the Wolf Kit rounded line set on svgrepo.com (see the README's
+   Credits), drawn in the text colour. */
+
+var ICON_BACK = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8.70711 16.2929C9.09763 16.6834 9.09763 17.3166 8.70711 17.7071C8.31658 18.0976 7.68342 18.0976 7.29289 17.7071L2.29289 12.7071C1.90237 12.3166 1.90237 11.6834 2.29289 11.2929L7.29289 6.29289C7.68342 5.90237 8.31658 5.90237 8.70711 6.29289C9.09763 6.68342 9.09763 7.31658 8.70711 7.70711L5.41421 11L21 11C21.5523 11 22 11.4477 22 12C22 12.5523 21.5523 13 21 13L5.41422 13L8.70711 16.2929Z"/></svg>';
+
+var ICON_PENCIL = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M18.4324 4C18.2266 4 18.0227 4.04055 17.8325 4.11933C17.6423 4.19811 17.4695 4.31358 17.3239 4.45914L5.25659 16.5265L4.42524 19.5748L7.47353 18.7434L19.5409 6.67608C19.6864 6.53051 19.8019 6.3577 19.8807 6.16751C19.9595 5.97732 20 5.77348 20 5.56761C20 5.36175 19.9595 5.1579 19.8807 4.96771C19.8019 4.77752 19.6864 4.60471 19.5409 4.45914C19.3953 4.31358 19.2225 4.19811 19.0323 4.11933C18.8421 4.04055 18.6383 4 18.4324 4ZM17.0671 2.27157C17.5 2.09228 17.9639 2 18.4324 2C18.9009 2 19.3648 2.09228 19.7977 2.27157C20.2305 2.45086 20.6238 2.71365 20.9551 3.04493C21.2864 3.37621 21.5492 3.7695 21.7285 4.20235C21.9077 4.63519 22 5.09911 22 5.56761C22 6.03611 21.9077 6.50003 21.7285 6.93288C21.5492 7.36572 21.2864 7.75901 20.9551 8.09029L8.69996 20.3454C8.57691 20.4685 8.42387 20.5573 8.25597 20.6031L3.26314 21.9648C2.91693 22.0592 2.54667 21.9609 2.29292 21.7071C2.03917 21.4534 1.94084 21.0831 2.03526 20.7369L3.39694 15.7441C3.44273 15.5762 3.53154 15.4231 3.6546 15.3001L15.9097 3.04493C16.241 2.71365 16.6343 2.45086 17.0671 2.27157Z"/></svg>';
+
+/* A link back to `href`, labelled `label`. */
+function backLink(href, label) {
+    return '<a class="back" href="' + href + '">' + ICON_BACK + "<span>" + esc(label) + "</span></a>";
+}
+
+/* The pencil button that starts renaming; `onclick` is its handler's source. */
+function renameButton(onclick) {
+    return '<button class="icon-btn" onclick="' + onclick + '" aria-label="Rename" title="Rename">' + ICON_PENCIL + "</button>";
+}
+
+/* Delete buttons ask once more, on the button itself: the first click turns
+   its text into "Sure?" for a few seconds, and only a click on "Sure?" goes
+   ahead. True when it should go ahead. */
+var SURE_MS = 4000;
+
+function sure(button) {
+    if (button.dataset.armed) return true;
+    var text = button.textContent;
+    button.dataset.armed = "1";
+    button.textContent = "Sure?";
+    setTimeout(function () {
+        delete button.dataset.armed;
+        button.textContent = text;
+    }, SURE_MS);
+    return false;
+}
+
 /* ---- Components ---- */
 
 /* {{toast-js}} */
@@ -470,8 +505,9 @@ window.addEventListener("hashchange", function () {
 setInterval(function () {
     if (session.status !== "in" || document.hidden) return;
     if (route.name === "devices") loadDevices(true);
-    if (route.name === "device") openDevice(route.id, true);
-    if (route.name === "library") openLibrary(true);
+    /* Not while a name is being typed: a re-render would throw it away. */
+    if (route.name === "device" && !deviceView.renaming && !deviceView.renamingId) openDevice(route.id, true);
+    if (route.name === "library" && !libraryView.renamingId) openLibrary(true);
 }, 20000);
 
 route = parseRoute();

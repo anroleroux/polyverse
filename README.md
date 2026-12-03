@@ -73,11 +73,14 @@ talk with `postMessage`, same origin only (`ui/comps/editor.js`; in neoGraph,
 What Save does depends on the config:
 
 - **New** → a new library config (`library_add`).
-- **Library config or upload** → changed in place (`update_config`). With
-  "Also send the change to …" ticked, devices running it get it again on
-  their next sync. For an upload, "Send it to …" sends it to its device.
+- **Library config** → changed in place (`update_config`). With "Also send
+  the change to …" ticked, devices running it get it again on their next sync.
+- **Upload** → changed in place (`update_config`).
 - **Device backup** → kept as it is: the edit becomes a new upload for the
-  device (`upload`, then `push` if ticked).
+  device (`upload`).
+
+Sending a device's own config to it stays on the device page ("Send to
+device").
 
 The editor works on graphs only. A device's name, WiFi and other networking
 are not in graph files and stay on the device.
@@ -259,3 +262,8 @@ db/        001_devices.sql  002_device_name.sql  003_library.sql
 supabase/  config.toml  functions/pv-api  functions/pv-device
 tools/     fake-device.mjs
 ```
+
+## Credits
+
+Icons used on [svgrepo.com](https://www.svgrepo.com)
+- [wolf-kit-rounded-line](https://www.svgrepo.com/collection/wolf-kit-rounded-line-icons/)

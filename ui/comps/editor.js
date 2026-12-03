@@ -10,10 +10,12 @@
 
    What Save does depends on the config:
      new              a new library config; the editor then edits it
-     library, upload  changed in place (update_config); optionally sent again to
-                      the devices running it, or to the device
+     library          changed in place (update_config); optionally sent again to
+                      the devices running it
+     upload           changed in place
      device backup    kept as a new upload for the device (backups are its
-                      history); the editor then edits that */
+                      history); the editor then edits that
+   Sending a device's own config stays on the device page ("Send to device"). */
 
 var EDITOR_URL = "editor/index.html?embed";
 var EDITOR_WAIT_MS = 10000;     /* no "ready" by then: this build has no editor */
@@ -27,6 +29,9 @@ var editorShown = "";           /* its messages as handed over or last saved, to
 var editorNext = null;          /* what the next neograph:save is for: "close", else a save */
 var editorKeep = null;          /* a config id just saved under a new id: open it without a reload */
 var editorTimer = null;
+/* The name in the box. Not in the view's state: typing would re-render the
+   box and lose its focus. Set it before a state change that should show it. */
+var editorLabel = "";
 
 function sameMessages(file) {
     return JSON.stringify(file ? file.messages : []);
@@ -34,13 +39,13 @@ function sameMessages(file) {
 
 function editorTemplate(state) {
     if (state.status === "missing") {
-        return '<a class="back" href="' + editorBack(state) + '">← Back</a>' +
+        return backLink(editorBack(state), "Back") +
             '<div class="empty card"><div class="empty__title">The editor is not in this build</div>' +
             "<p>polyverse's editor is neoGraph's own page, built from a neoGraph checkout " +
             "(<span class=\"mono\">make dev NEOGRAPH=…</span>). Download the config and edit it on a device instead.</p></div>";
     }
     if (state.status === "gone") {
-        return '<a class="back" href="#/library">← Library</a><div class="empty">That config is not in your account.</div>';
+        return backLink("#/library", "Library") + '<div class="empty">That config is not in your account.</div>';
     }
 
     var c = state.config;
@@ -58,18 +63,15 @@ function editorTemplate(state) {
         send = '<label class="check"><input type="checkbox" ' + (state.send ? "checked " : "") +
             'onchange="editorView.send = this.checked"> Also send the change to ' +
             state.running.map(function (d) { return esc(d.name); }).join(", ") + "</label>";
-    } else if (c && c.device_id !== null && state.device) {
-        send = '<label class="check"><input type="checkbox" ' + (state.send ? "checked " : "") +
-            'onchange="editorView.send = this.checked"> Send it to ' + esc(state.device.name) + "</label>";
     }
 
     var busy = state.status !== "ready";
     return '<div class="editor-head">' +
         '<div class="editor-head__main">' +
-            '<a class="back" href="' + editorBack(state) + '">← ' + (c && c.device_id !== null ? "Device" : "Library") + "</a>" +
+            backLink(editorBack(state), c && c.device_id !== null ? "Device" : "Library") +
             '<div class="eyebrow">' + esc(kind) + "</div>" +
             '<input class="input input--title" maxlength="80" aria-label="Config name" placeholder="Name this config" value="' +
-                esc(state.label) + '" oninput="editorView.label = this.value">' +
+                esc(editorLabel) + '" oninput="editorLabel = this.value">' +
             '<p class="hint">' + note + " The device's name and networking stay on the device.</p>" +
         "</div>" +
         '<div class="editor-head__actions">' +
@@ -84,7 +86,7 @@ function editorTemplate(state) {
 }
 
 var editorView = mount(document.getElementById("editor-head"), {
-    config: null, device: null, running: [], label: "", send: false, status: "loading"
+    config: null, device: null, running: [], send: false, status: "loading"
 }, editorTemplate);
 
 function editorBack(state) {
@@ -106,7 +108,7 @@ function openEditor(id) {
     editorView.config = null;
     editorView.device = null;
     editorView.running = [];
-    editorView.label = "";
+    editorLabel = "";
     editorView.send = false;
     editorView.status = "loading";
 
@@ -121,7 +123,7 @@ function openEditor(id) {
     }, EDITOR_WAIT_MS);
 
     if (id === "new") {
-        editorView.label = "New config";
+        editorLabel = "New config";
         editorHave = true;
         handOver();
         return;
@@ -132,9 +134,9 @@ function openEditor(id) {
         /* A plain copy: the view's state turns what it holds into proxies, which
            postMessage cannot send. */
         editorFile = JSON.parse(JSON.stringify(c.data));
+        editorLabel = c.source === 2 ? c.label + " (edited)" : c.label;
         editorView.config = c;
         bar.route = c.device_id !== null ? "device" : "library";
-        editorView.label = c.source === 2 ? c.label + " (edited)" : c.label;
         editorView.device = devices.filter(function (d) { return d.id === c.device_id; })[0] || null;
         editorView.running = devices.filter(function (d) {
             return d.desired_config_id === c.id && d.applied_config_id === c.id;
@@ -191,7 +193,7 @@ function saveEditor() {
 function storeEdit(file) {
     if (!editorLoaded || editorView.status === "saving") return;
     var c = editorView.config;
-    var label = editorView.label.trim() || (c ? c.label : "New config");
+    var label = editorLabel.trim() || (c ? c.label : "New config");
     editorView.status = "saving";
 
     var done;
@@ -201,24 +203,15 @@ function storeEdit(file) {
         });
     } else if (c.source === 2) {
         done = api("upload", { device_id: c.device_id, label: label, config: file }).then(function (res) {
-            var send = editorView.send
-                ? api("push", { device_id: c.device_id, config_id: res.config.id }) : Promise.resolve();
-            return send.then(function () {
-                return reopenAs(res.config.id, editorView.send ? "Saved as a new config and sent" : "Saved as a new config");
-            });
+            return reopenAs(res.config.id, "Saved as a new config");
         });
     } else {
         var rename = label !== c.label
             ? api("rename_config", { config_id: c.id, label: label }) : Promise.resolve();
         done = rename.then(function () {
-            return api("update_config", { config_id: c.id, config: file, resend: editorView.send });
+            return api("update_config", { config_id: c.id, config: file, resend: c.device_id === null && editorView.send });
         }).then(function (res) {
             c.label = label;
-            /* A device's own config it isn't running yet is sent with push. */
-            var d = editorView.device;
-            if (editorView.send && d && d.desired_config_id !== c.id) {
-                return api("push", { device_id: d.id, config_id: c.id }).then(function () { return "Saved and sent"; });
-            }
             return res.resent ? "Saved and sent to " + res.resent + " device" + (res.resent === 1 ? "" : "s") : "Saved";
         }).then(function (message) {
             editorShown = sameMessages(file);
@@ -236,8 +229,8 @@ function storeEdit(file) {
 function reopenAs(id, message) {
     return api("config", { config_id: id }).then(function (res) {
         editorShown = sameMessages(res.config.data);
+        editorLabel = res.config.label;
         editorView.config = res.config;
-        editorView.label = res.config.label;
         editorView.running = [];
         editorView.send = false;
         editorView.status = "ready";
@@ -260,7 +253,7 @@ function closeEditor() {
 function leaveEditor(file) {
     var c = editorView.config;
     var named = !c ? "New config" : c.source === 2 ? c.label + " (edited)" : c.label;
-    var renamed = editorView.label.trim() !== named;
+    var renamed = editorLabel.trim() !== named;
     if ((sameMessages(file) !== editorShown || renamed) && !confirm("Close without saving your changes?")) return;
     location.hash = editorBack();
 }

@@ -29,7 +29,7 @@ function adddeviceTemplate(state) {
     }
 
     return '<div class="page-head">' +
-            '<div><a class="back" href="#/">← Devices</a><h1 class="page-title">Add a device</h1></div>' +
+            '<div>' + backLink("#/", "Devices") + '<h1 class="page-title">Add a device</h1></div>' +
         "</div>" +
         '<div class="two-col">' +
             '<form class="card stack" onsubmit="submitClaim(event)">' +

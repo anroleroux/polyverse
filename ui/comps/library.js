@@ -20,7 +20,7 @@ function configLabel(c, renamingId, extra) {
             '<button class="btn btn--ghost btn--small" type="button" onclick="renameConfig(null)">Cancel</button>' +
         "</form>";
     }
-    return esc(c.label) + ' <button class="icon-btn" onclick="renameConfig(' + c.id + ')" aria-label="Rename" title="Rename">✎</button>' + (extra || "");
+    return esc(c.label) + " " + renameButton("renameConfig(" + c.id + ")") + (extra || "");
 }
 
 function libraryRow(c, state) {
@@ -43,7 +43,7 @@ function libraryRow(c, state) {
                 '<option value="">Use on…</option>' + options + "</select>" : "") +
             '<a class="btn btn--small" href="#/edit/' + c.id + '">Edit</a>' +
             '<button class="btn btn--ghost btn--small" onclick="downloadLibraryConfig(' + c.id + ')">Download</button>' +
-            '<button class="btn btn--ghost btn--small btn--danger" onclick="deleteLibraryConfig(' + c.id + ')">Delete</button>' +
+            '<button class="btn btn--ghost btn--small btn--danger" onclick="deleteLibraryConfig(' + c.id + ', this)">Delete</button>' +
         "</div>" +
     "</li>";
 }
@@ -147,13 +147,8 @@ function downloadLibraryConfig(id) {
     }).catch(notify);
 }
 
-function deleteLibraryConfig(id) {
-    var inUse = libraryView.devices.some(function (d) {
-        return d.applied_config_id === id || d.desired_config_id === id;
-    });
-    if (!confirm(inUse
-        ? "Delete this config? A device running it keeps it; one still waiting for it will not get it."
-        : "Delete this config? This cannot be undone.")) return;
+function deleteLibraryConfig(id, button) {
+    if (!sure(button)) return;
     api("delete_config", { config_id: id }).then(function () {
         notify("Deleted");
         return openLibrary(true);
