@@ -421,6 +421,36 @@ h1, h2, p { margin: 0; }
 .config__label .input { height: 32px; font-size: var(--t-sm); }
 .tag--library { background: var(--signal-soft); color: var(--signal); margin-left: 0; }
 
+/* Versions (library.js): the latest's number on a row, and the list under it. */
+.version-tag {
+    font: 600 var(--t-xs) var(--font-mono);
+    color: var(--accent);
+}
+.config:has(.versions) { flex-wrap: wrap; }
+.versions {
+    flex: 1 0 100%;
+    list-style: none;
+    margin: 0;
+    padding: var(--s2) var(--s3);
+    border-radius: 8px;
+    background: var(--surface-2);
+    font-size: var(--t-xs);
+}
+.version {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s1) var(--s3);
+    padding: var(--s1) 0;
+    color: var(--text-2);
+}
+.version + .version { border-top: 1px solid var(--line); }
+.version .version-tag { min-width: 2.5em; }
+.version__when { flex: 1 1 180px; }
+.version__digest, .version__size { color: var(--text-3); }
+.version__actions { display: flex; align-items: center; gap: var(--s1); margin-left: auto; }
+.version__actions .tag { margin-left: 0; }
+
 .select {
     height: 32px;
     min-width: 0;
@@ -504,7 +534,8 @@ h1, h2, p { margin: 0; }
     .editor-head__actions { align-items: flex-start; }
     .editor__frame { height: calc(100dvh - 380px); min-height: 420px; }
     .page-head { flex-direction: column; align-items: stretch; }
-    .config { flex-direction: column; align-items: flex-start; }
+    .config { flex-direction: column; align-items: stretch; gap: var(--s2); }
+    .config__main { flex: none; }       /* in a column, its 180px basis would be a height */
     .card { padding: var(--s4); }
 }
 

@@ -34,6 +34,49 @@ function nextLocalId(model) {
     }, 0) + 1;
 }
 
+/* A graph's digest, as pv-api computes it (db/005_config_versions.sql): SHA-256,
+   in hex, of its messages, each trimmed, in lower case with single spaces,
+   joined by newlines. Synchronous, for localApi; a plain SHA-256 of UTF-8 text. */
+function graphDigest(file) {
+    var text = (file.messages || []).map(function (m) {
+        return String(m).trim().toLowerCase().replace(/\s+/g, " ");
+    }).join("\n");
+    var bytes = Array.from(new TextEncoder().encode(text));
+    var K = [], H = [], n = 2, i, j;
+    function frac(x) { return (x - Math.floor(x)) * 4294967296 | 0; }
+    for (var found = 0; found < 64; n++) {
+        for (j = 2; j * j <= n && n % j; j++);
+        if (j * j > n) {
+            if (found < 8) H[found] = frac(Math.pow(n, 1 / 2));
+            K[found++] = frac(Math.pow(n, 1 / 3));
+        }
+    }
+    var bits = bytes.length * 8;
+    bytes.push(0x80);
+    while (bytes.length % 64 !== 56) bytes.push(0);
+    for (i = 7; i >= 0; i--) bytes.push(i > 3 ? 0 : (bits >>> (i * 8)) & 0xFF);
+    function rotr(x, r) { return x >>> r | x << (32 - r); }
+    for (i = 0; i < bytes.length; i += 64) {
+        var w = [];
+        for (j = 0; j < 64; j++) {
+            if (j < 16) {
+                w[j] = bytes[i + 4 * j] << 24 | bytes[i + 4 * j + 1] << 16 | bytes[i + 4 * j + 2] << 8 | bytes[i + 4 * j + 3];
+            } else {
+                var a = w[j - 15], b = w[j - 2];
+                w[j] = (w[j - 16] + (rotr(a, 7) ^ rotr(a, 18) ^ a >>> 3) + w[j - 7] + (rotr(b, 17) ^ rotr(b, 19) ^ b >>> 10)) | 0;
+            }
+        }
+        var h = H.slice();
+        for (j = 0; j < 64; j++) {
+            var t1 = (h[7] + (rotr(h[4], 6) ^ rotr(h[4], 11) ^ rotr(h[4], 25)) + (h[4] & h[5] ^ ~h[4] & h[6]) + K[j] + w[j]) | 0;
+            var t2 = ((rotr(h[0], 2) ^ rotr(h[0], 13) ^ rotr(h[0], 22)) + (h[0] & h[1] ^ h[0] & h[2] ^ h[1] & h[2])) | 0;
+            h = [(t1 + t2) | 0, h[0], h[1], h[2], (h[3] + t1) | 0, h[4], h[5], h[6]];
+        }
+        for (j = 0; j < 8; j++) H[j] = (H[j] + h[j]) | 0;
+    }
+    return H.map(function (x) { return ("0000000" + (x >>> 0).toString(16)).slice(-8); }).join("");
+}
+
 /* {{demo-js}} */
 
 /* ---- Config ---- */
@@ -168,7 +211,9 @@ function localApi(action, p) {
     });
     saveLocal("pv_devices", devices);
     var configs = loadLocal("pv_configs");
+    var versions = loadLocal("pv_config_versions");
     var me = "local-user";
+    var MAX_VERSIONS = 50;
 
     function own(id) {
         return devices.filter(function (d) { return d.id === Number(id) && d.owner_id === me; })[0];
@@ -194,8 +239,56 @@ function localApi(action, p) {
     function summary(c) {
         return {
             id: c.id, source: c.source, label: c.label, created_at: c.created_at,
+            version: c.version, digest: c.digest, updated_at: c.updated_at,
             nodes: (c.config.nodes || []).length, messages: (c.config.messages || []).length
         };
+    }
+    function withoutName(f) {
+        var copy = Object.assign({}, f);
+        delete copy.name;
+        return copy;
+    }
+    /* A new config, as its version 1 (as pv-api's newConfig). */
+    function newConfig(row, f) {
+        var now = new Date().toISOString();
+        var c = Object.assign({ id: nextLocalId("pv_configs"), created_by: me, created_at: now, updated_at: now,
+            config: withoutName(f), version: 1 }, row);
+        c.digest = graphDigest(c.config);
+        configs.push(c);
+        versions.push({ id: nextLocalId("pv_config_versions"), config_id: c.id, version: 1, config: c.config,
+            digest: c.digest, origin: 1, created_at: now });
+        saveLocal("pv_configs", configs);
+        saveLocal("pv_config_versions", versions);
+        return c;
+    }
+    /* A new latest version of c, unless it is the latest already (as pv-api's newVersion). */
+    function newVersion(c, f) {
+        var config = withoutName(f), digest = graphDigest(config);
+        if (digest === c.digest) return c;
+        var now = new Date().toISOString();
+        c.version += 1;
+        c.config = config;
+        c.digest = digest;
+        c.updated_at = now;
+        versions.push({ id: nextLocalId("pv_config_versions"), config_id: c.id, version: c.version, config: config,
+            digest: digest, origin: 1, created_at: now });
+        versions = versions.filter(function (v) { return v.config_id !== c.id || v.version > c.version - MAX_VERSIONS; });
+        saveLocal("pv_configs", configs);
+        saveLocal("pv_config_versions", versions);
+        return c;
+    }
+    function versionOf(c, n) {
+        return versions.filter(function (v) { return v.config_id === c.id && v.version === Number(n); })[0];
+    }
+    function versionSummary(v) {
+        return {
+            version: v.version, digest: v.digest, origin: v.origin, created_at: v.created_at,
+            nodes: (v.config.nodes || []).length, messages: (v.config.messages || []).length
+        };
+    }
+    function newestFirst(a, b) { return b.updated_at < a.updated_at ? -1 : 1; }
+    function forgetConfigs(gone) {
+        saveLocal("pv_config_versions", versions.filter(function (v) { return gone.indexOf(v.config_id) < 0; }));
     }
 
     switch (action) {
@@ -239,6 +332,7 @@ function localApi(action, p) {
             d.desired_config_id = null; d.applied_config_id = null;
             saveLocal("pv_devices", devices);
             saveLocal("pv_configs", configs.filter(function (c) { return c.device_id !== d.id; }));
+            forgetConfigs(configs.filter(function (c) { return c.device_id === d.id; }).map(function (c) { return c.id; }));
             return { ok: true };
         }
 
@@ -247,7 +341,7 @@ function localApi(action, p) {
             if (!d) throw new Error("no such device");
             return {
                 configs: configs.filter(function (c) { return c.device_id === d.id; })
-                    .sort(function (a, b) { return b.created_at < a.created_at ? -1 : 1; })
+                    .sort(newestFirst)
                     .map(summary)
             };
         }
@@ -261,14 +355,8 @@ function localApi(action, p) {
         case "upload": {
             var d = own(p.device_id);
             if (!d) throw new Error("no such device");
-            graphFile(p.config);
-            var c = {
-                id: nextLocalId("pv_configs"), device_id: d.id, owner_id: null, source: 1,
-                label: String(p.label || "").trim() || "Uploaded config",
-                config: p.config, created_by: me, created_at: new Date().toISOString()
-            };
-            configs.push(c);
-            saveLocal("pv_configs", configs);
+            var c = newConfig({ device_id: d.id, owner_id: null, source: 1,
+                label: String(p.label || "").trim().slice(0, 80) || "Uploaded config" }, graphFile(p.config));
             return { config: summary(c) };
         }
 
@@ -295,9 +383,7 @@ function localApi(action, p) {
         case "update_config": {
             var c = ownConfig(p.config_id);
             if (!c) throw new Error("no such config");
-            if (c.source === 2) throw new Error("a device backup is kept as it is; save it as a new config");
-            c.config = graphFile(p.config);
-            saveLocal("pv_configs", configs);
+            newVersion(c, graphFile(p.config));
             var resent = 0;
             if (p.resend === true) {
                 devices.forEach(function (d) {
@@ -312,10 +398,34 @@ function localApi(action, p) {
             return { config: summary(c), resent: resent };
         }
 
+        case "versions": {
+            var c = ownConfig(p.config_id);
+            if (!c) throw new Error("no such config");
+            return {
+                versions: versions.filter(function (v) { return v.config_id === c.id; })
+                    .sort(function (a, b) { return b.version - a.version; })
+                    .map(versionSummary)
+            };
+        }
+
+        case "version": {
+            var c = ownConfig(p.config_id);
+            var v = c && versionOf(c, p.version);
+            if (!v) throw new Error("no such version");
+            return { version: Object.assign(versionSummary(v), { data: v.config }) };
+        }
+
+        case "restore_version": {
+            var c = ownConfig(p.config_id);
+            var v = c && versionOf(c, p.version);
+            if (!v) throw new Error("no such version");
+            return { config: summary(newVersion(c, v.config)) };
+        }
+
         case "library":
             return {
                 configs: configs.filter(function (c) { return c.device_id === null && c.owner_id === me; })
-                    .sort(function (a, b) { return b.created_at < a.created_at ? -1 : 1; })
+                    .sort(newestFirst)
                     .map(summary)
             };
 
@@ -329,13 +439,7 @@ function localApi(action, p) {
             } else {
                 f = graphFile(p.config);
             }
-            var c = {
-                id: nextLocalId("pv_configs"), device_id: null, owner_id: me, source: 3,
-                label: label || "Library config", config: f, created_by: me,
-                created_at: new Date().toISOString()
-            };
-            configs.push(c);
-            saveLocal("pv_configs", configs);
+            var c = newConfig({ device_id: null, owner_id: me, source: 3, label: label || "Library config" }, f);
             return { config: summary(c) };
         }
 
@@ -343,6 +447,7 @@ function localApi(action, p) {
             var c = ownConfig(p.config_id);
             if (!c) throw new Error("no such config");
             saveLocal("pv_configs", configs.filter(function (x) { return x.id !== c.id; }));
+            forgetConfigs([c.id]);
             /* As the table's ON DELETE SET NULL does. */
             devices.forEach(function (d) {
                 if (d.desired_config_id === c.id) d.desired_config_id = null;

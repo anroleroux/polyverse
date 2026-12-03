@@ -8,13 +8,11 @@
    The frame is in layout.html, outside this component's template, so a state
    change re-renders the bar above it and never reloads the editor.
 
-   What Save does depends on the config:
+   What Save does:
      new              a new library config; the editor then edits it
-     library          changed in place (update_config); optionally sent again to
-                      the devices running it
-     upload           changed in place
-     device backup    kept as a new upload for the device (backups are its
-                      history); the editor then edits that
+     any other        a new version of it (update_config), if the graph changed;
+                      a library config's optionally sent again to the devices
+                      running it
    Sending a device's own config stays on the device page ("Send to device"). */
 
 var EDITOR_URL = "editor/index.html?embed";
@@ -50,13 +48,11 @@ function editorTemplate(state) {
 
     var c = state.config;
     var kind = !c ? "New library config"
-        : c.device_id === null ? "Library config"
-        : c.source === 2 ? "Backup of " + (state.device ? state.device.name : "a device")
-        : "Config of " + (state.device ? state.device.name : "a device");
+        : (c.device_id === null ? "Library config" : "Config of " + (state.device ? state.device.name : "a device")) +
+          " · v" + c.version;
 
     var note = !c ? "Save adds it to your library."
-        : c.source === 2 ? "A backup is kept as it is: Save keeps your changes as a new config of the device."
-        : "Save changes this config.";
+        : "Save adds a version; earlier ones stay under Versions.";
 
     var send = "";
     if (c && c.device_id === null && state.running.length) {
@@ -134,7 +130,7 @@ function openEditor(id) {
         /* A plain copy: the view's state turns what it holds into proxies, which
            postMessage cannot send. */
         editorFile = JSON.parse(JSON.stringify(c.data));
-        editorLabel = c.source === 2 ? c.label + " (edited)" : c.label;
+        editorLabel = c.label;
         editorView.config = c;
         bar.route = c.device_id !== null ? "device" : "library";
         editorView.device = devices.filter(function (d) { return d.id === c.device_id; })[0] || null;
@@ -201,18 +197,15 @@ function storeEdit(file) {
         done = api("library_add", { label: label, config: file }).then(function (res) {
             return reopenAs(res.config.id, "Added to the library");
         });
-    } else if (c.source === 2) {
-        done = api("upload", { device_id: c.device_id, label: label, config: file }).then(function (res) {
-            return reopenAs(res.config.id, "Saved as a new config");
-        });
     } else {
         var rename = label !== c.label
             ? api("rename_config", { config_id: c.id, label: label }) : Promise.resolve();
         done = rename.then(function () {
             return api("update_config", { config_id: c.id, config: file, resend: c.device_id === null && editorView.send });
         }).then(function (res) {
-            c.label = label;
-            return res.resent ? "Saved and sent to " + res.resent + " device" + (res.resent === 1 ? "" : "s") : "Saved";
+            var saved = res.config.version !== c.version ? "Saved as v" + res.config.version : "Saved (the graph is unchanged)";
+            editorView.config = Object.assign({}, c, res.config, { device_id: c.device_id, label: label });
+            return res.resent ? saved + " and sent to " + res.resent + " device" + (res.resent === 1 ? "" : "s") : saved;
         }).then(function (message) {
             editorShown = sameMessages(file);
             editorView.status = "ready";
@@ -252,7 +245,7 @@ function closeEditor() {
 
 function leaveEditor(file) {
     var c = editorView.config;
-    var named = !c ? "New config" : c.source === 2 ? c.label + " (edited)" : c.label;
+    var named = !c ? "New config" : c.label;
     var renamed = editorLabel.trim() !== named;
     if ((sameMessages(file) !== editorShown || renamed) && !confirm("Close without saving your changes?")) return;
     location.hash = editorBack();

@@ -3,7 +3,7 @@
    offline demo opens with something to look at. Never overwrites what
    is there. Bump DEMO_VERSION when the shapes change, to reseed. */
 
-var DEMO_VERSION = 6;
+var DEMO_VERSION = 7;
 
 function demoGraph(nodes, messages) {
     return {
@@ -14,7 +14,7 @@ function demoGraph(nodes, messages) {
 
 function seedDemo() {
     if (loadLocal("pv_demo_version")[0] !== DEMO_VERSION) {
-        ["pv_devices", "pv_configs", "pv_user"].forEach(function (k) {
+        ["pv_devices", "pv_configs", "pv_config_versions", "pv_user"].forEach(function (k) {
             try { localStorage.removeItem(k); } catch (e) { /* blocked */ }
         });
         saveLocal("pv_demo_version", [DEMO_VERSION]);
@@ -43,8 +43,8 @@ function seedDemo() {
     ]);
 
     /* Real graph files, made with neoGraph's own UI, so the editor opens them. */
-    if (!localStorage.getItem("pv_configs")) saveLocal("pv_configs", [
-        { id: 1, device_id: 1, owner_id: null, source: 2, label: "Device backup", created_by: null, created_at: minsAgo(60 * 24 * 12),
+    if (!localStorage.getItem("pv_configs")) seedConfigs([
+        { id: 1, device_id: 1, owner_id: null, source: 2, label: "Bench", created_by: null, created_at: minsAgo(60 * 24 * 12),
           config: demoGraph([
                 {id: 1, type: "button", label: "Switch"},
                 {id: 2, type: "led", label: "Bench light"}
@@ -79,7 +79,7 @@ function seedDemo() {
                 "a1 00 00 04 04 00 64 00 a0",
                 "a2 01 00 04 07 00 00 80 00 00 03 00"
             ]) },
-        { id: 3, device_id: 2, owner_id: null, source: 2, label: "Device backup", created_by: null, created_at: minsAgo(60 * 24 * 30),
+        { id: 3, device_id: 2, owner_id: null, source: 2, label: "Greenhouse", version_of: 4, created_by: null, created_at: minsAgo(60 * 24 * 30),
           config: demoGraph([
                 {id: 1, type: "ds18b20", label: "Soil temp"},
                 {id: 2, type: "plot", label: "Soil temp"}
@@ -92,7 +92,7 @@ function seedDemo() {
                 "a1 00 00 02 04 00 64 00 00",
                 "a2 00 00 02 04 00 00 80 00"
             ]) },
-        { id: 4, device_id: 2, owner_id: null, source: 2, label: "Device backup", created_by: null, created_at: minsAgo(60 * 6),
+        { id: 4, device_id: 2, owner_id: null, source: 2, label: "Greenhouse", created_by: null, created_at: minsAgo(60 * 6),
           config: demoGraph([
                 {id: 1, type: "ds18b20", label: "Soil temp"},
                 {id: 2, type: "plot", label: "Soil temp"},
@@ -177,4 +177,39 @@ function seedDemo() {
                 "a2 00 00 03 04 f7 f5 77 f5"
             ]) }
     ]);
+}
+
+/* Each config as its version 1, and a row with version_of as an earlier version
+   of that config instead (the greenhouse's soil-only graph, before the device
+   added moisture). */
+function seedConfigs(rows) {
+    var configs = [], versions = [];
+    rows.forEach(function (r) {
+        r.digest = graphDigest(r.config);
+        if (r.version_of) return;
+        r.version = 1;
+        r.updated_at = r.created_at;
+        configs.push(r);
+    });
+    rows.forEach(function (r) {
+        var c = configs.filter(function (x) { return x.id === (r.version_of || r.id); })[0];
+        versions.push({ config_id: c.id, config: r.config, digest: r.digest,
+            origin: r.source === 2 ? 2 : 1, created_at: r.created_at });
+    });
+    versions.sort(function (a, b) { return a.created_at < b.created_at ? -1 : 1; });
+    versions.forEach(function (v, i) {
+        v.id = i + 1;
+        var c = configs.filter(function (x) { return x.id === v.config_id; })[0];
+        v.version = versions.filter(function (w) { return w.config_id === c.id && w.created_at <= v.created_at; }).length;
+        if (v.version > 1) {
+            c.version = v.version;
+            c.created_at = c.created_at < v.created_at ? c.created_at : v.created_at;
+        }
+    });
+    configs.forEach(function (c) {
+        var first = versions.filter(function (v) { return v.config_id === c.id; })[0];
+        c.created_at = first.created_at;
+    });
+    saveLocal("pv_configs", configs);
+    saveLocal("pv_config_versions", versions);
 }

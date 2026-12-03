@@ -70,14 +70,12 @@ talk with `postMessage`, same origin only (`ui/comps/editor.js`; in neoGraph,
 | `neograph:get` — send the graph | `neograph:save { file }` — Save pressed, or asked for |
 | | `neograph:error { message }` — a file it can't show, or too large a graph |
 
-What Save does depends on the config:
+What Save does:
 
 - **New** → a new library config (`library_add`).
-- **Library config** → changed in place (`update_config`). With "Also send
-  the change to …" ticked, devices running it get it again on their next sync.
-- **Upload** → changed in place (`update_config`).
-- **Device backup** → kept as it is: the edit becomes a new upload for the
-  device (`upload`).
+- **Any other config** → a new version of it (`update_config`), if the graph
+  changed. For a library config with "Also send the change to …" ticked,
+  devices running it get it again on their next sync.
 
 Sending a device's own config to it stays on the device page ("Send to
 device").
@@ -162,15 +160,39 @@ a browser `sessions` row: users are signed in, and devices are not browsers.
 | `env` | `SMALLINT` | |
 | `device_id` | `BIGINT` → `pv_devices(id)` | `ON DELETE CASCADE`; `NULL` for a library config |
 | `owner_id` | `UUID` → `auth.users(id)` | a library config's owner; `NULL` for a device's config; `ON DELETE CASCADE`. `db/003_library.sql` |
-| `source` | `SMALLINT` | 1 = user upload, 2 = device backup, 3 = library. Library ⇔ no `device_id` and an `owner_id` (`pv_configs_library_check`) |
-| `label` | `TEXT` | file name for uploads and library files, "Device backup" for backups; renameable |
-| `config` | `JSONB` | a neoGraph graph file (`format: "neograph-graph"`, `version`, `nodes`, `messages`), ≤ 256 KB. The editor changes a library config's or an upload's in place; a backup's never changes |
-| `created_by` | `UUID` → `auth.users(id)` | `NULL` for device backups |
+| `source` | `SMALLINT` | 1 = user upload, 2 = from the device, 3 = library. Library ⇔ no `device_id` and an `owner_id` (`pv_configs_library_check`) |
+| `label` | `TEXT` | the config's name: the file name for uploads and library files, the device's config name (neoGraph's `FIELD_DEVICE_CONFIG_NAME`, "Untitled" without one) for configs from the device; renameable, and a rename reaches the device running it |
+| `config` | `JSONB` | the latest version's neoGraph graph file (`format: "neograph-graph"`, `version`, `nodes`, `messages`; no `name`, the label is that), ≤ 256 KB |
+| `version` | `INTEGER` | the latest version's number, from 1. `db/005_config_versions.sql` |
+| `digest` | `TEXT` | the latest graph's SHA-256 in hex: of its `messages`, each trimmed, lower case, single spaces, joined by newlines. The same graph, the same digest. `db/005` |
+| `created_by` | `UUID` → `auth.users(id)` | `NULL` for configs from the device |
+| `created_at` | `TIMESTAMPTZ` | when version 1 came |
+| `updated_at` | `TIMESTAMPTZ` | when the latest version came; lists are newest first by it. `db/005` |
+
+### `pv_config_versions` — every version of each config (`db/005_config_versions.sql`)
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | `BIGSERIAL` PK | |
+| `config_id` | `BIGINT` → `pv_configs(id)` | `ON DELETE CASCADE` |
+| `version` | `INTEGER` | 1, 2, …; `UNIQUE (config_id, version)` |
+| `config` | `JSONB` | that version's graph file |
+| `digest` | `TEXT` | as `pv_configs.digest` |
+| `origin` | `SMALLINT` | who made it: 1 polyverse (upload, editor, restore), 2 the device |
 | `created_at` | `TIMESTAMPTZ` | |
 
-A device backup is stored only when its `nodes`/`messages` differ from the
-last backup; the newest 50 backups per device are kept. Uploads are never
-pruned.
+A config's latest version is both here and in `pv_configs`. A change of its
+graph adds a version: Save in the editor, Restore (an old version made the
+latest again, as a new one) and a save on the device. The same graph again
+adds none. The newest 50 versions of each config are kept.
+
+**From the device.** A device sends its graph with the name of its config.
+`pv-device` files it under that name among the device's configs: a new version
+of the config with that name if the graph changed, else a new config. A graph
+without a name goes to the config the device runs, or else "Untitled". The
+device then runs that config. A config sent to a device carries its name,
+which the device takes, and a sync answer without a config says the name of
+the one it runs (`config_name`), so a rename in polyverse reaches it.
 
 **The library** is the user's own shelf of configs, up to 200 per user, not
 tied to a device. The app doesn't send a library config to a device: "Add to
@@ -182,8 +204,8 @@ not the library. `push` still takes a library config (devices switched to
 one before copies came in); deleting it clears it from devices waiting for
 or running it (`ON DELETE SET NULL`).
 
-The offline build keeps the same rows in localStorage under `pv_devices` and
-`pv_configs` (plus `pv_user`, the locally signed-in user, and
+The offline build keeps the same rows in localStorage under `pv_devices`,
+`pv_configs` and `pv_config_versions` (plus `pv_user`, the locally signed-in user, and
 `pv_demo_version`). Offline device rows also carry the demo `claim_code` in
 plain text — only the demo does that.
 
@@ -197,9 +219,10 @@ Both take `POST` JSON with an `action`. Responses are JSON; errors are
 `release {device_id}`, `configs {device_id}`, `config {config_id}`,
 `upload {device_id, label, config}`, `push {device_id, config_id}` (a config
 of that device's or from the library), `rename_config {config_id, label}`,
-`update_config {config_id, config, resend?}` (a library config or an upload;
-`resend` clears the applied config of the devices running it, so they get it
-again),
+`update_config {config_id, config, resend?}` (a new version, if the graph
+changed; `resend` clears the applied config of the devices running it, so they
+get it again), `versions {config_id}`, `version {config_id, version}`,
+`restore_version {config_id, version}` (that version again, as a new one),
 `delete_config {config_id}`, `library`, `library_add {label, config}` or
 `library_add {config_id, label?}` (copies one of the user's configs). Every
 call also sends `env`.
@@ -212,7 +235,11 @@ call also sends `env`.
   A `token` of 64 lower-case hex digits is the device's own and is kept;
   `device_token` comes back only when one is issued instead — keep it.
 - `sync { sync_seconds?, backup?, applied_config_id? }` →
-  `{ claimed, name, claim_code?, claim_expires_at?, config?: { id, data }, backed_up, poll_seconds }`.
+  `{ claimed, name, claim_code?, claim_expires_at?, config?: { id, data }, config_name?, backed_up, poll_seconds }`.
+  `backup` is the device's graph file with its config's `name`; it is filed
+  as a version (see `pv_config_versions`), and `backed_up` says one was added.
+  `config.data` carries the config's `name`; `config_name`, sent when no
+  config is, is the name of the config the device runs.
 
 Both rate-limit through the blog's shared `rate_limits` table, under their own
 `pv:`-prefixed keys so they never share an allowance with the blog.
@@ -220,7 +247,8 @@ Both rate-limit through the blog's shared `rate_limits` table, under their own
 ## Setup (once)
 
 1. **Schema** — run `db/001_devices.sql`, `db/002_device_name.sql`,
-   `db/003_library.sql` and `db/004_sync_seconds.sql`, in order, in the Supabase SQL editor (the "website"
+   `db/003_library.sql`, `db/004_sync_seconds.sql` and
+   `db/005_config_versions.sql`, in order, in the Supabase SQL editor (the "website"
    project).
 2. **Functions** — deploy with JWT verification off (see `supabase/config.toml`):
    ```bash
@@ -264,7 +292,7 @@ ui/
   layout.html  layout.css  layout.js  reactivity.js  demo.js  favicon.svg
   comps/   toast  bar  signin  devices  adddevice  device  library  editor
 make/      tpl.mk  js.map  js.dev.map  web.map
-db/        001_devices.sql  002_device_name.sql  003_library.sql  004_sync_seconds.sql
+db/        001_devices.sql  002_device_name.sql  003_library.sql  004_sync_seconds.sql  005_config_versions.sql
 supabase/  config.toml  functions/pv-api  functions/pv-device
 tools/     fake-device.mjs
 ```

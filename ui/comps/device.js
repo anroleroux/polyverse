@@ -1,9 +1,9 @@
-/* ---- device — one device: its details, configs and backups, and which
+/* ---- device — one device: its details, configs and their versions, and which
    library config it runs ---- */
 
-var SOURCE_LABEL = { 1: "Upload", 2: "Backup", 3: "Library" };
+var SOURCE_LABEL = { 1: "Upload", 2: "From device", 3: "Library" };
 
-function configRow(c, device, renamingId) {
+function configRow(c, device, state) {
     var marks = "";
     if (c.id === device.applied_config_id) marks += '<span class="tag tag--on">On device</span>';
     if (c.id === device.desired_config_id && c.id !== device.applied_config_id) {
@@ -11,14 +11,15 @@ function configRow(c, device, renamingId) {
     }
     return '<li class="config">' +
         '<div class="config__main">' +
-            '<div class="config__label">' + configLabel(c, renamingId, marks) + "</div>" +
+            '<div class="config__label">' + configLabel(c, state.renamingId, marks) + "</div>" +
             '<div class="config__meta">' +
                 '<span class="tag tag--' + (c.source === 2 ? "backup" : "upload") + '">' + SOURCE_LABEL[c.source] + "</span>" +
-                "<span>" + esc(stamp(c.created_at)) + "</span>" +
+                versionMeta(c) +
                 "<span>" + c.nodes + " node" + (c.nodes === 1 ? "" : "s") + " · " + c.messages + " message" + (c.messages === 1 ? "" : "s") + "</span>" +
             "</div>" +
         "</div>" +
         '<div class="config__actions">' +
+            versionsButton(c, state) +
             '<a class="btn btn--ghost btn--small" href="#/edit/' + c.id + '">Edit</a>' +
             '<button class="btn btn--ghost btn--small" onclick="downloadConfig(' + c.id + ')">Download</button>' +
             '<button class="btn btn--ghost btn--small" onclick="keepInLibrary(' + c.id + ')">Add to library</button>' +
@@ -26,6 +27,7 @@ function configRow(c, device, renamingId) {
                 '<button class="btn btn--small" onclick="pushConfig(' + c.id + ')">Send to device</button>') +
             '<button class="btn btn--ghost btn--small btn--danger" onclick="deleteConfig(' + c.id + ', this)">Delete</button>' +
         "</div>" +
+        versionsList(c, state) +
     "</li>";
 }
 
@@ -75,8 +77,8 @@ function deviceTemplate(state) {
               " " + renameButton("deviceView.renaming = true") + "</h1>";
 
     var configs = state.configs.length
-        ? '<ul class="configs">' + state.configs.map(function (c) { return configRow(c, d, state.renamingId); }).join("") + "</ul>"
-        : '<p class="muted">No configs yet. The device backs up its graph when it syncs, or upload one exported from neoGraph.</p>';
+        ? '<ul class="configs">' + state.configs.map(function (c) { return configRow(c, d, state); }).join("") + "</ul>"
+        : '<p class="muted">No configs yet. The device sends its config when it syncs, or upload one exported from neoGraph.</p>';
 
     return '<div class="page-head">' +
             "<div>" + backLink("#/", "Devices") + title +
@@ -119,7 +121,7 @@ function deviceTemplate(state) {
 }
 
 var deviceView = mount(document.getElementById("device"),
-    { device: null, configs: [], library: [], missing: false, renaming: false, renamingId: null }, deviceTemplate);
+    { device: null, configs: [], library: [], missing: false, renaming: false, renamingId: null, versionsId: null, versions: null }, deviceTemplate);
 
 function openDevice(id, quiet) {
     if (!quiet && (!deviceView.device || deviceView.device.id !== id)) {
@@ -129,6 +131,8 @@ function openDevice(id, quiet) {
         deviceView.missing = false;
         deviceView.renaming = false;
         deviceView.renamingId = null;
+        deviceView.versionsId = null;
+        deviceView.versions = null;
     }
     /* The device list holds the details; configs and the library come separately. */
     return Promise.all([api("devices"), api("configs", { device_id: id }), api("library")]).then(function (res) {
@@ -175,7 +179,7 @@ function uploadConfig(event) {
 function downloadConfig(id) {
     api("config", { config_id: id }).then(function (res) {
         var c = res.config;
-        downloadJson(slug(deviceView.device.name) + "-" + c.created_at.slice(0, 10) + "-" + c.id + ".json", c.data);
+        downloadJson(slug(c.label) + "-v" + c.version + ".json", Object.assign({ name: c.label }, c.data));
     }).catch(notify);
 }
 

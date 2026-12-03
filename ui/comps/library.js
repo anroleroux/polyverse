@@ -27,6 +27,77 @@ function configLabel(c, renamingId, extra) {
     return esc(c.label) + " " + renameButton("renameConfig(" + c.id + ")") + (extra || "");
 }
 
+/* ---- Versions, shared with the device page's config rows ----
+   A config's graph has numbered versions: each save in the editor or on the
+   device, and each restore, adds one. A row shows the latest's number, when it
+   came and its digest (the first 8 hex digits of its SHA-256), and "Versions"
+   opens the list of them under it, one config at a time. */
+
+var ORIGIN_LABEL = { 1: "polyverse", 2: "the device" };
+
+function versionMeta(c) {
+    return '<span class="version-tag">v' + c.version + "</span>" +
+        "<span>" + (c.version > 1 ? "Changed " : "") + esc(stamp(c.updated_at)) + "</span>" +
+        (c.digest ? '<span class="mono" title="Digest of its graph: the same graph, the same digest">' + esc(c.digest.slice(0, 8)) + "</span>" : "");
+}
+
+function versionsButton(c, state) {
+    if (c.version < 2) return "";
+    var open = state.versionsId === c.id;
+    return '<button class="btn btn--ghost btn--small" aria-expanded="' + open + '" onclick="toggleVersions(' + c.id + ')">' +
+        (open ? "Hide versions" : "Versions") + "</button>";
+}
+
+function versionsList(c, state) {
+    if (state.versionsId !== c.id) return "";
+    if (!state.versions) return '<div class="versions muted">Loading…</div>';
+    return '<ol class="versions">' + state.versions.map(function (v) {
+        var latest = v.version === c.version;
+        return '<li class="version">' +
+            '<span class="version-tag">v' + v.version + "</span>" +
+            '<span class="version__when">' + esc(stamp(v.created_at)) + " · from " + ORIGIN_LABEL[v.origin] + "</span>" +
+            '<span class="mono version__digest">' + esc(v.digest.slice(0, 8)) + "</span>" +
+            '<span class="version__size">' + v.nodes + " node" + (v.nodes === 1 ? "" : "s") + "</span>" +
+            '<span class="version__actions">' +
+                (latest ? '<span class="tag tag--on">Latest</span>'
+                    : '<button class="btn btn--ghost btn--small" onclick="restoreVersion(' + c.id + ", " + v.version + ')">Restore</button>') +
+                '<button class="btn btn--ghost btn--small" onclick="downloadVersion(' + c.id + ", " + v.version + ')">Download</button>' +
+            "</span>" +
+        "</li>";
+    }).join("") + "</ol>";
+}
+
+/* Open config id's versions (or close them), on whichever page shows it. */
+function toggleVersions(id) {
+    var views = [libraryView, deviceView];
+    var open = views.some(function (v) { return v.versionsId === id; });
+    views.forEach(function (v) { v.versionsId = open ? null : id; v.versions = null; });
+    if (!open) loadVersions(id);
+}
+
+function loadVersions(id) {
+    return api("versions", { config_id: id }).then(function (res) {
+        [libraryView, deviceView].forEach(function (v) { if (v.versionsId === id) v.versions = res.versions; });
+    }).catch(notify);
+}
+
+/* Make version n of config id the latest again, as a new version. A device
+   running the config gets it when it is sent again. */
+function restoreVersion(id, n) {
+    api("restore_version", { config_id: id, version: n }).then(function (res) {
+        notify("Restored v" + n + " as v" + res.config.version);
+        var refresh = route.name === "library" ? openLibrary(true)
+            : route.name === "device" && deviceView.device ? openDevice(deviceView.device.id, true) : Promise.resolve();
+        return refresh.then(function () { return loadVersions(id); });
+    }).catch(notify);
+}
+
+function downloadVersion(id, n) {
+    Promise.all([api("config", { config_id: id }), api("version", { config_id: id, version: n })]).then(function (res) {
+        downloadJson(slug(res[0].config.label) + "-v" + n + ".json", Object.assign({ name: res[0].config.label }, res[1].version.data));
+    }).catch(notify);
+}
+
 function libraryRow(c, state) {
     var use = libraryUse(c, state.devices);
     var options = state.devices.map(function (d) {
@@ -36,12 +107,13 @@ function libraryRow(c, state) {
         '<div class="config__main">' +
             '<div class="config__label">' + configLabel(c, state.renamingId) + "</div>" +
             '<div class="config__meta">' +
-                "<span>" + esc(stamp(c.created_at)) + "</span>" +
+                versionMeta(c) +
                 "<span>" + c.nodes + " node" + (c.nodes === 1 ? "" : "s") + " · " + c.messages + " message" + (c.messages === 1 ? "" : "s") + "</span>" +
                 (use.length ? "<span>Used by " + use.join(", ") + "</span>" : "") +
             "</div>" +
         "</div>" +
         '<div class="config__actions">' +
+            versionsButton(c, state) +
             (options ? '<select class="select" aria-label="Add to a device" onchange="addToDevice(' + c.id + ', Number(this.value), this)">' +
                 '<option value="">Add to device…</option>' + options + "</select>" : "") +
             '<a class="btn btn--small" href="#/edit/' + c.id + '">Edit</a>' +
@@ -49,6 +121,7 @@ function libraryRow(c, state) {
             '<button class="btn btn--ghost btn--small" onclick="downloadLibraryConfig(' + c.id + ')">Download</button>' +
             '<button class="btn btn--ghost btn--small btn--danger" onclick="deleteLibraryConfig(' + c.id + ', this)">Delete</button>' +
         "</div>" +
+        versionsList(c, state) +
     "</li>";
 }
 
@@ -83,7 +156,7 @@ function libraryTemplate(state) {
 }
 
 var libraryView = mount(document.getElementById("library"),
-    { configs: [], devices: [], loading: false, renamingId: null }, libraryTemplate);
+    { configs: [], devices: [], loading: false, renamingId: null, versionsId: null, versions: null }, libraryTemplate);
 
 function openLibrary(quiet) {
     if (!quiet) libraryView.loading = true;
@@ -157,7 +230,7 @@ function duplicateLibraryConfig(id) {
 
 function downloadLibraryConfig(id) {
     api("config", { config_id: id }).then(function (res) {
-        downloadJson(slug(res.config.label) + ".json", res.config.data);
+        downloadJson(slug(res.config.label) + ".json", Object.assign({ name: res.config.label }, res.config.data));
     }).catch(notify);
 }
 
