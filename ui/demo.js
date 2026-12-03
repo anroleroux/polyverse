@@ -3,7 +3,7 @@
    offline demo opens with something to look at. Never overwrites what
    is there. Bump DEMO_VERSION when the shapes change, to reseed. */
 
-var DEMO_VERSION = 3;
+var DEMO_VERSION = 4;
 
 function demoGraph(nodes, messages) {
     return {
@@ -42,24 +42,121 @@ function seedDemo() {
           first_seen: minsAgo(2), last_seen: minsAgo(0.3), claim_code: "K7Q-4MX" }
     ]);
 
+    /* Real graph files, made with neoGraph's own UI, so the editor opens them. */
     if (!localStorage.getItem("pv_configs")) saveLocal("pv_configs", [
         { id: 1, device_id: 1, owner_id: null, source: 2, label: "Device backup", created_by: null, created_at: minsAgo(60 * 24 * 12),
-          config: demoGraph([{ id: 1, type: "gpi", label: "Switch" }, { id: 2, type: "led", label: "LED" }],
-                            ["0A 00 0E", "31 00 00 01 02 03 05", "20 01 00 02 03 00 01 00"]) },
+          config: demoGraph([
+                {id: 1, type: "button", label: "Switch"},
+                {id: 2, type: "led", label: "Bench light"}
+            ], [
+                "10 00 00 01 00",
+                "a0 00 00 01 06 53 77 69 74 63 68",
+                "a1 00 00 01 04 ff 38 00 00",
+                "20 01 00 02 03 00 01 00",
+                "a0 00 00 02 0b 42 65 6e 63 68 20 6c 69 67 68 74",
+                "a1 00 00 02 04 00 64 00 00",
+                "a2 00 00 02 04 00 00 80 00"
+            ]) },
         { id: 2, device_id: 1, owner_id: null, source: 1, label: "lights-evening", created_by: "local-user", created_at: minsAgo(60 * 24 * 2),
-          config: demoGraph([{ id: 1, type: "gpi", label: "Switch" }, { id: 2, type: "led", label: "LED" }, { id: 3, type: "light", label: "Strip" }],
-                            ["0A 00 17", "31 00 00 01 02 03 05", "20 01 00 02 03 00 01 00", "01 01 00 03 03 00 01 00"]) },
+          config: demoGraph([
+                {id: 1, type: "button", label: "Switch"},
+                {id: 2, type: "led", label: "Bench light"},
+                {id: 3, type: "slider", label: "Strip level"},
+                {id: 4, type: "neopixel", label: "NEOPIXEL"}
+            ], [
+                "10 00 00 01 00",
+                "a0 00 00 01 06 53 77 69 74 63 68",
+                "a1 00 00 01 04 ff 38 00 00",
+                "20 01 00 02 03 00 01 00",
+                "a0 00 00 02 0b 42 65 6e 63 68 20 6c 69 67 68 74",
+                "a1 00 00 02 04 00 64 00 00",
+                "a2 00 00 02 04 00 00 80 00",
+                "12 00 00 03 01 00",
+                "a0 00 00 03 0b 53 74 72 69 70 20 6c 65 76 65 6c",
+                "a1 00 00 03 04 ff 38 00 a0",
+                "26 01 00 04 15 00 03 00 00 00 00 10 00 00 28 02 04 04 00 06 00 00 00 00 ff 00",
+                "a0 00 00 04 08 4e 45 4f 50 49 58 45 4c",
+                "a1 00 00 04 04 00 64 00 a0",
+                "a2 01 00 04 07 00 00 80 00 00 03 00"
+            ]) },
         { id: 3, device_id: 2, owner_id: null, source: 2, label: "Device backup", created_by: null, created_at: minsAgo(60 * 24 * 30),
-          config: demoGraph([{ id: 1, type: "ds18b20", label: "Soil temp" }], ["0A 00 08", "40 00 00 01 02 10"]) },
+          config: demoGraph([
+                {id: 1, type: "ds18b20", label: "Soil temp"},
+                {id: 2, type: "plot", label: "Soil temp"}
+            ], [
+                "33 00 00 01 02 0f 03",
+                "a0 00 00 01 09 53 6f 69 6c 20 74 65 6d 70",
+                "a1 00 00 01 04 ff 38 00 00",
+                "02 01 00 02 04 00 01 00 0a",
+                "a0 00 00 02 09 53 6f 69 6c 20 74 65 6d 70",
+                "a1 00 00 02 04 00 64 00 00",
+                "a2 00 00 02 04 00 00 80 00"
+            ]) },
         { id: 4, device_id: 2, owner_id: null, source: 2, label: "Device backup", created_by: null, created_at: minsAgo(60 * 6),
-          config: demoGraph([{ id: 1, type: "ds18b20", label: "Soil temp" }, { id: 2, type: "adc", label: "Moisture" }],
-                            ["0A 00 0F", "40 00 00 01 02 10", "33 00 00 02 1A"]) },
+          config: demoGraph([
+                {id: 1, type: "ds18b20", label: "Soil temp"},
+                {id: 2, type: "plot", label: "Soil temp"},
+                {id: 3, type: "adc", label: "Moisture"},
+                {id: 4, type: "light", label: "Moisture"}
+            ], [
+                "33 00 00 01 02 0f 03",
+                "a0 00 00 01 09 53 6f 69 6c 20 74 65 6d 70",
+                "a1 00 00 01 04 ff 38 00 00",
+                "02 01 00 02 04 00 01 00 0a",
+                "a0 00 00 02 09 53 6f 69 6c 20 74 65 6d 70",
+                "a1 00 00 02 04 00 64 00 00",
+                "a2 00 00 02 04 00 00 80 00",
+                "32 00 00 03 01 00",
+                "a0 00 00 03 08 4d 6f 69 73 74 75 72 65",
+                "a1 00 00 03 04 ff 38 00 a0",
+                "01 01 00 04 03 00 00 00",
+                "a0 00 00 04 08 4d 6f 69 73 74 75 72 65",
+                "a1 00 00 04 04 00 64 00 a0"
+            ]) },
         /* The library: no device, an owner instead. */
         { id: 5, device_id: null, owner_id: "local-user", source: 3, label: "party-mode", created_by: "local-user", created_at: minsAgo(60 * 24 * 5),
-          config: demoGraph([{ id: 1, type: "gpi", label: "Button" }, { id: 2, type: "light", label: "Strip" }],
-                            ["0A 00 0E", "31 00 00 01 02 03 05", "01 01 00 03 03 00 01 00"]) },
+          config: demoGraph([
+                {id: 1, type: "button", label: "Party"},
+                {id: 2, type: "blink", label: "Blink"},
+                {id: 3, type: "led", label: "Strobe"},
+                {id: 4, type: "slider", label: "Level"},
+                {id: 5, type: "neopixel", label: "NEOPIXEL"}
+            ], [
+                "10 00 00 01 00",
+                "a0 00 00 01 05 50 61 72 74 79",
+                "a1 00 00 01 04 ff 38 00 00",
+                "49 01 00 02 0b 00 01 00 00 00 00 c8 00 00 00 c8",
+                "a0 00 00 02 05 42 6c 69 6e 6b",
+                "a1 00 00 02 04 00 00 00 00",
+                "a2 00 00 02 04 00 00 80 00",
+                "20 01 00 03 03 00 02 00",
+                "a0 00 00 03 06 53 74 72 6f 62 65",
+                "a1 00 00 03 04 00 c8 00 00",
+                "a2 00 00 03 04 00 00 80 00",
+                "12 00 00 04 01 00",
+                "a0 00 00 04 05 4c 65 76 65 6c",
+                "a1 00 00 04 04 ff 38 00 a0",
+                "26 01 00 05 15 00 04 00 00 00 00 10 00 00 28 02 04 04 00 06 00 00 00 00 ff 00",
+                "a0 00 00 05 08 4e 45 4f 50 49 58 45 4c",
+                "a1 00 00 05 04 00 64 00 a0",
+                "a2 01 00 05 07 00 00 80 00 00 04 00"
+            ]) },
         { id: 6, device_id: null, owner_id: "local-user", source: 3, label: "macro-pad-default", created_by: "local-user", created_at: minsAgo(60 * 24 * 9),
-          config: demoGraph([{ id: 1, type: "gpi", label: "Key 1" }, { id: 2, type: "gpi", label: "Key 2" }],
-                            ["0A 00 0E", "31 00 00 01 02 03 05", "31 00 00 02 02 03 06"]) }
+          config: demoGraph([
+                {id: 1, type: "gpi", label: "Key 1"},
+                {id: 2, type: "gpi", label: "Key 2"},
+                {id: 3, type: "keyboard", label: "Keys"}
+            ], [
+                "31 00 00 01 02 03 02",
+                "a0 00 00 01 05 4b 65 79 20 31",
+                "a1 00 00 01 04 ff 38 00 00",
+                "31 00 00 02 02 00 02",
+                "a0 00 00 02 05 4b 65 79 20 32",
+                "a1 00 00 02 04 ff 38 00 78",
+                "23 01 00 03 06 00 01 00 00 00 28",
+                "a0 00 00 03 04 4b 65 79 73",
+                "a1 00 00 03 04 00 64 00 3c",
+                "a2 00 00 03 04 f7 f5 77 f5"
+            ]) }
     ]);
 }

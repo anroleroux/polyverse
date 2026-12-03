@@ -41,6 +41,7 @@ function libraryRow(c, state) {
         '<div class="config__actions">' +
             (options ? '<select class="select" aria-label="Use on a device" onchange="useLibraryConfig(' + c.id + ', this)">' +
                 '<option value="">Use on…</option>' + options + "</select>" : "") +
+            '<a class="btn btn--small" href="#/edit/' + c.id + '">Edit</a>' +
             '<button class="btn btn--ghost btn--small" onclick="downloadLibraryConfig(' + c.id + ')">Download</button>' +
             '<button class="btn btn--ghost btn--small btn--danger" onclick="deleteLibraryConfig(' + c.id + ')">Delete</button>' +
         "</div>" +
@@ -51,9 +52,12 @@ function libraryTemplate(state) {
     var head = '<div class="page-head">' +
         "<div><h1 class=\"page-title\">Library</h1>" +
         '<p class="page-sub">Configs of your own, for any of your devices. Switch a device to one here or on its page.</p></div>' +
-        '<label class="btn btn--primary">Upload graph file' +
-            '<input type="file" accept=".json,application/json" hidden onchange="uploadLibraryConfig(event)">' +
-        "</label>" +
+        '<div class="page-actions">' +
+            '<label class="btn">Upload graph file' +
+                '<input type="file" accept=".json,application/json" hidden onchange="uploadLibraryConfig(event)">' +
+            "</label>" +
+            '<a class="btn btn--primary" href="#/edit/new">New config</a>' +
+        "</div>" +
     "</div>";
 
     if (state.loading && !state.configs.length) return head + '<div class="empty">Loading…</div>';
@@ -61,8 +65,9 @@ function libraryTemplate(state) {
     if (!state.configs.length) {
         return head + '<div class="empty card">' +
             '<div class="empty__title">No library configs yet</div>' +
-            "<p>Upload a graph file exported from neoGraph, or keep one of a device's configs " +
-            "with “Add to library” on its page.</p>" +
+            "<p>Make one in the editor, upload a graph file exported from neoGraph, or keep one of a " +
+            "device's configs with “Add to library” on its page.</p>" +
+            '<a class="btn btn--primary" href="#/edit/new">New config</a>' +
         "</div>";
     }
 

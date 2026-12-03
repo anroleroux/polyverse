@@ -17,7 +17,8 @@ core, and an `awk`-based Makefile that composes everything into one static
 - Web app: magic-link sign-in, device list, add device (nearby + claim code),
   device page (rename, configs, upload, download, send to device, remove),
   and a config library: configs of your own, for any device, which a device
-  can be switched between.
+  can be switched between. Configs are edited in place with neoGraph's own
+  graph and settings views (see "The editor").
 - Backend: `pv_devices` and `pv_configs` tables, the `pv-api` (user) and
   `pv-device` (device) edge functions.
 - `tools/fake-device.mjs`: a pretend device that speaks the real device API.
@@ -42,9 +43,44 @@ make prd SUPABASE_URL=… SUPABASE_PUBLISHABLE_KEY=…   # online, env 1
 make clean
 ```
 
+Every build also builds the editor from a neoGraph checkout, `NEOGRAPH`
+(default `../neograph`): `make dev NEOGRAPH=~/src/neograph`. Without one it
+builds anyway and the editor says it is missing. The Pages workflow checks
+neoGraph out itself, at the branch in the repository variable `NEOGRAPH_REF`
+(default `main`).
+
 Preview with any static server, e.g. `cd ui/dist && python3 -m http.server`.
 In `dev`, any email signs you in, and the unclaimed demo device's code is
 shown next to it under "Add a device".
+
+## The editor
+
+polyverse doesn't have its own graph editor: it uses neoGraph's. `make editor`
+(part of every build) runs neoGraph's `make uidev` and copies the page to
+`ui/dist/editor/index.html`. `#/edit/<config id>` (or `#/edit/new`) frames it
+as `editor/index.html?embed`. In that mode neoGraph's page edits a graph file
+polyverse hands it, with its Graph view and the picked node's Settings view
+(its Command view runs it with canned data), and hands it back on Save. They
+talk with `postMessage`, same origin only (`ui/comps/editor.js`; in neoGraph,
+`ui/content/graph.js`, "Embedded"):
+
+| To the editor | From the editor |
+|---|---|
+| `neograph:load { file }` — show this graph (`null`: empty) | `neograph:ready` — once, when it listens |
+| `neograph:get` — send the graph | `neograph:save { file }` — Save pressed, or asked for |
+| | `neograph:error { message }` — a file it can't show, or too large a graph |
+
+What Save does depends on the config:
+
+- **New** → a new library config (`library_add`).
+- **Library config or upload** → changed in place (`update_config`). With
+  "Also send the change to …" ticked, devices running it get it again on
+  their next sync. For an upload, "Send it to …" sends it to its device.
+- **Device backup** → kept as it is: the edit becomes a new upload for the
+  device (`upload`, then `push` if ticked).
+
+The editor works on graphs only. A device's name, WiFi and other networking
+are not in graph files and stay on the device.
 
 ## How it fits together
 
@@ -124,7 +160,7 @@ a browser `sessions` row: users are signed in, and devices are not browsers.
 | `owner_id` | `UUID` → `auth.users(id)` | a library config's owner; `NULL` for a device's config; `ON DELETE CASCADE`. `db/003_library.sql` |
 | `source` | `SMALLINT` | 1 = user upload, 2 = device backup, 3 = library. Library ⇔ no `device_id` and an `owner_id` (`pv_configs_library_check`) |
 | `label` | `TEXT` | file name for uploads and library files, "Device backup" for backups; renameable |
-| `config` | `JSONB` | a neoGraph graph file (`format: "neograph-graph"`, `version`, `nodes`, `messages`), ≤ 256 KB |
+| `config` | `JSONB` | a neoGraph graph file (`format: "neograph-graph"`, `version`, `nodes`, `messages`), ≤ 256 KB. The editor changes a library config's or an upload's in place; a backup's never changes |
 | `created_by` | `UUID` → `auth.users(id)` | `NULL` for device backups |
 | `created_at` | `TIMESTAMPTZ` | |
 
@@ -153,6 +189,9 @@ Both take `POST` JSON with an `action`. Responses are JSON; errors are
 `release {device_id}`, `configs {device_id}`, `config {config_id}`,
 `upload {device_id, label, config}`, `push {device_id, config_id}` (a config
 of that device's or from the library), `rename_config {config_id, label}`,
+`update_config {config_id, config, resend?}` (a library config or an upload;
+`resend` clears the applied config of the devices running it, so they get it
+again),
 `delete_config {config_id}`, `library`, `library_add {label, config}` or
 `library_add {config_id, label?}` (copies one of the user's configs). Every
 call also sends `env`.
@@ -214,7 +253,7 @@ repo/subdomain and a production repo, as anroleroux.co.za does, or the move to
 ```
 ui/
   layout.html  layout.css  layout.js  reactivity.js  demo.js  favicon.svg
-  comps/   toast  bar  signin  devices  adddevice  device  library
+  comps/   toast  bar  signin  devices  adddevice  device  library  editor
 make/      tpl.mk  js.map  js.dev.map  web.map
 db/        001_devices.sql  002_device_name.sql  003_library.sql
 supabase/  config.toml  functions/pv-api  functions/pv-device

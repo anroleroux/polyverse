@@ -16,6 +16,9 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 //   push           device_id, config_id       queue a config (the device's own or a library
 //                                             one) for the device's next sync
 //   rename_config  config_id, label
+//   update_config  config_id, config, resend?   change a library config's or an upload's
+//                                             graph (the editor's Save); resend: the devices
+//                                             running it get it again on their next sync
 //   delete_config  config_id
 //   library                          the caller's library configs, newest first (no bodies)
 //   library_add    label, config     save a graph file to the library
@@ -268,6 +271,28 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (!label) return json({ error: 'a name is required' }, 400);
       await db.from('pv_configs').update({ label }).eq('id', c.id);
       return json({ config: listed({ ...c, label }) });
+    }
+
+    case 'update_config': {
+      // A library config or an upload changes in place. A device's backups are its
+      // history, so an edited one is saved as a new upload instead.
+      const c = await ownConfig(body.config_id);
+      if (!c) return json({ error: 'no such config' }, 404);
+      if (c.source === 2) return json({ error: 'a device backup is kept as it is; save it as a new config' }, 400);
+      const f = graphFile(body.config);
+      if (typeof f === 'string') return json({ error: f }, 400);
+      const { error } = await db.from('pv_configs').update({ config: f }).eq('id', c.id);
+      if (error) return json({ error: 'could not save' }, 500);
+      // A device still waiting for it fetches the new graph anyway; one running it
+      // has it again once its applied config is cleared.
+      let resent = 0;
+      if (body.resend === true) {
+        const { data } = await db.from('pv_devices').update({ applied_config_id: null })
+          .eq('env', env).eq('owner_id', user.id)
+          .eq('desired_config_id', c.id).eq('applied_config_id', c.id).select('id');
+        resent = data?.length ?? 0;
+      }
+      return json({ config: listed({ ...c, config: f }), resent });
     }
 
     case 'library': {

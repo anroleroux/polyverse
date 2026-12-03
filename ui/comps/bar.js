@@ -1,7 +1,8 @@
 /* ---- bar — the top bar: brand, the two sections, and who is signed in ---- */
 
 function barLink(state, href, name, label) {
-    var here = state.route === name || (name === "devices" && (state.route === "device" || state.route === "add"));
+    var here = state.route === name || (name === "devices" && (state.route === "device" || state.route === "add"))
+        || (name === "library" && state.route === "edit");
     return '<a class="nav__link' + (here ? " nav__link--here" : "") + '" href="' + href + '"' +
         (here ? ' aria-current="page"' : "") + ">" + label + "</a>";
 }

@@ -15,6 +15,11 @@
 #  stg and prd need SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY (public
 #  values — they ship in the built JS — but kept out of source).
 #
+#  Every build also takes the config editor: neoGraph's own browser-only
+#  UI (its graph and settings views), built from a neoGraph checkout
+#  (NEOGRAPH, default ../neograph) and copied to editor/index.html. Without
+#  a checkout the build goes ahead and the editor says it is missing.
+#
 #  Served at anroleroux.co.za/polyverse. Routes are hash-based and every
 #  URL is relative, so the build works from any path with no <base>.
 # ============================================================
@@ -27,15 +32,28 @@ DEPS      := $(SRC) ui/layout.css ui/layout.js ui/reactivity.js ui/demo.js ui/fa
 
 SUPABASE_URL ?=
 SUPABASE_PUBLISHABLE_KEY ?=
+NEOGRAPH ?= ../neograph
 
 include make/tpl.mk
 
-.PHONY: all dev stg prd clean
+.PHONY: all dev stg prd clean editor
+
+## editor — neoGraph's browser-only UI, as polyverse's config editor
+editor:
+	@if [ -f "$(NEOGRAPH)/ui/content/graph.js" ] && grep -q "neograph:ready" "$(NEOGRAPH)/ui/content/graph.js"; then \
+		$(MAKE) --no-print-directory -s -C "$(NEOGRAPH)" uidev >/dev/null && \
+		mkdir -p $(BUILD_DIR)/editor && \
+		cp "$(NEOGRAPH)/ui/dist/index.html" $(BUILD_DIR)/editor/index.html && \
+		echo "editor: neoGraph's UI from $(NEOGRAPH) → $(BUILD_DIR)/editor/index.html"; \
+	else \
+		rm -rf $(BUILD_DIR)/editor; \
+		echo "editor: no neoGraph checkout with the embedded editor at $(NEOGRAPH); building without it" >&2; \
+	fi
 
 all: dev
 
 ## dev — offline single-file build, seeded from ui/demo.js
-dev: $(DEPS)
+dev: $(DEPS) editor
 	@mkdir -p $(BUILD_DIR)
 	$(call compose,ui/layout.js,make/js.dev.map,$(BUILD_DIR)/index.js)
 	@sed -i '/\/\/online-start/,/\/\/online-end/d; /\/\/online$$/d' $(BUILD_DIR)/index.js
@@ -61,13 +79,13 @@ define build_online
 endef
 
 ## stg — online, rows tagged env 0
-stg: $(DEPS)
+stg: $(DEPS) editor
 	$(build_online)
 	@sed -i 's/\(var DB_ENV *= *\)1/\10/' $(BUILD_DIR)/index.html
 	@echo "stg: online build (env 0) → $(BUILD_DIR)/index.html"
 
 ## prd — online, rows tagged env 1
-prd: $(DEPS)
+prd: $(DEPS) editor
 	$(build_online)
 	@echo "prd: online build (env 1) → $(BUILD_DIR)/index.html"
 

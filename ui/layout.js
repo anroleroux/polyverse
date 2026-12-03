@@ -138,6 +138,23 @@ function api(action, params) {
     });
 }
 
+/* The offline build's pretend device: it applies config `configId` on its
+   "next sync", a few seconds from now. */
+function pretendSync(deviceId, configId) {
+    setTimeout(function () {
+        var all = loadLocal("pv_devices");
+        all.forEach(function (x) {
+            if (x.id === deviceId && x.desired_config_id === configId) {
+                x.applied_config_id = configId;
+                x.last_seen = new Date().toISOString();
+            }
+        });
+        saveLocal("pv_devices", all);
+        if (route.name === "device" && deviceView.device && deviceView.device.id === deviceId) openDevice(deviceId, true);
+        if (route.name === "library") openLibrary(true);
+    }, 4000);
+}
+
 /* The offline stand-in for pv-api. Same actions, same shapes. */
 function localApi(action, p) {
     var devices = loadLocal("pv_devices");
@@ -252,19 +269,7 @@ function localApi(action, p) {
             if (!d || !c || (c.device_id !== null && c.device_id !== d.id)) throw new Error("no such config for that device");
             d.desired_config_id = c.id;
             saveLocal("pv_devices", devices);
-            /* The pretend device picks it up on its "next sync". */
-            setTimeout(function () {
-                var all = loadLocal("pv_devices");
-                all.forEach(function (x) {
-                    if (x.id === d.id && x.desired_config_id === c.id) {
-                        x.applied_config_id = c.id;
-                        x.last_seen = new Date().toISOString();
-                    }
-                });
-                saveLocal("pv_devices", all);
-                if (route.name === "device" && deviceView.device && deviceView.device.id === d.id) openDevice(d.id, true);
-                if (route.name === "library") openLibrary(true);
-            }, 4000);
+            pretendSync(d.id, c.id);
             return { device: pub(d) };
         }
 
@@ -276,6 +281,26 @@ function localApi(action, p) {
             c.label = label;
             saveLocal("pv_configs", configs);
             return { config: summary(c) };
+        }
+
+        case "update_config": {
+            var c = ownConfig(p.config_id);
+            if (!c) throw new Error("no such config");
+            if (c.source === 2) throw new Error("a device backup is kept as it is; save it as a new config");
+            c.config = graphFile(p.config);
+            saveLocal("pv_configs", configs);
+            var resent = 0;
+            if (p.resend === true) {
+                devices.forEach(function (d) {
+                    if (d.owner_id === me && d.desired_config_id === c.id && d.applied_config_id === c.id) {
+                        d.applied_config_id = null;
+                        resent++;
+                        pretendSync(d.id, c.id);
+                    }
+                });
+                saveLocal("pv_devices", devices);
+            }
+            return { config: summary(c), resent: resent };
         }
 
         case "library":
@@ -378,6 +403,7 @@ function slug(text) {
 /* {{adddevice-js}} */
 /* {{device-js}} */
 /* {{library-js}} */
+/* {{editor-js}} */
 
 /* ---- Router ----
    Hash routes, so deep links work on GitHub Pages with no 404 trick:
@@ -385,6 +411,7 @@ function slug(text) {
      #/add           add a device
      #/device/<id>   one device
      #/library       the config library
+     #/edit/<id>     a config in the editor; #/edit/new, a new library config
    Supabase's magic link lands with "#access_token=…"; anything that
    is not "#/…" is left alone for it. */
 
@@ -396,6 +423,9 @@ function parseRoute() {
     var parts = h.slice(2).split("/");
     if (parts[0] === "add") return { name: "add", id: null };
     if (parts[0] === "library") return { name: "library", id: null };
+    if (parts[0] === "edit" && (parts[1] === "new" || Number(parts[1]) > 0)) {
+        return { name: "edit", id: parts[1] === "new" ? "new" : Number(parts[1]) };
+    }
     if (parts[0] === "device" && Number(parts[1]) > 0) return { name: "device", id: Number(parts[1]) };
     return { name: "devices", id: null };
 }
@@ -419,12 +449,14 @@ function render() {
     show("adddevice", signedIn && route.name === "add");
     show("device", signedIn && route.name === "device");
     show("library", signedIn && route.name === "library");
+    show("editor", signedIn && route.name === "edit");
     if (!signedIn) return;
 
     if (route.name === "devices") loadDevices();
     if (route.name === "add") openAdd();
     if (route.name === "device") openDevice(route.id);
     if (route.name === "library") openLibrary();
+    if (route.name === "edit") openEditor(route.id);
 }
 
 window.addEventListener("hashchange", function () {

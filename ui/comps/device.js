@@ -19,6 +19,7 @@ function configRow(c, device, renamingId) {
             "</div>" +
         "</div>" +
         '<div class="config__actions">' +
+            '<a class="btn btn--ghost btn--small" href="#/edit/' + c.id + '">Edit</a>' +
             '<button class="btn btn--ghost btn--small" onclick="downloadConfig(' + c.id + ')">Download</button>' +
             '<button class="btn btn--ghost btn--small" onclick="keepInLibrary(' + c.id + ')">Add to library</button>' +
             (c.id === device.desired_config_id ? "" :

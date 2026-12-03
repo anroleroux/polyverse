@@ -418,6 +418,34 @@ h1, h2, p { margin: 0; }
 }
 .select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
+.page-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+
+.check { display: flex; align-items: center; gap: var(--s2); font-size: var(--t-sm); color: var(--text-2); }
+.check input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+
+/* The editor: neoGraph's own page, framed (comps/editor.js). */
+.editor-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: var(--s4);
+    margin-bottom: var(--s4);
+}
+.editor-head__main { flex: 1; min-width: 0; max-width: 560px; }
+.editor-head__main .input { margin-top: var(--s1); }
+.editor-head__main .hint { margin-top: var(--s2); }
+.editor-head__actions { display: flex; flex-direction: column; align-items: flex-end; gap: var(--s3); }
+.editor-head__buttons { display: flex; gap: var(--s2); }
+.editor__frame {
+    display: block;
+    width: 100%;
+    height: calc(100dvh - 300px);
+    min-height: 480px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: #0E1116;           /* neoGraph's own page is dark; no flash of white while it loads */
+}
+
 .switcher { display: flex; gap: var(--s2); margin-top: var(--s3); }
 .switcher .select { flex: 1; }
 .running { margin-top: var(--s2); font-size: var(--t-sm); }
@@ -456,6 +484,9 @@ h1, h2, p { margin: 0; }
     .nav__link { padding: var(--s1) var(--s2); }
     .bar__right .btn { padding: 0 var(--s2); }
     .config__actions { justify-content: flex-start; }
+    .editor-head { flex-direction: column; align-items: stretch; }
+    .editor-head__actions { align-items: flex-start; }
+    .editor__frame { height: calc(100dvh - 380px); min-height: 420px; }
     .page-head { flex-direction: column; align-items: stretch; }
     .config { flex-direction: column; align-items: flex-start; }
     .card { padding: var(--s4); }
