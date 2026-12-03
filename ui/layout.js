@@ -149,7 +149,13 @@ function localApi(action, p) {
     }
     function ownConfig(id) {
         var c = configs.filter(function (c) { return c.id === Number(id); })[0];
-        return c && own(c.device_id) ? c : null;
+        if (!c) return null;
+        if (c.device_id === null) return c.owner_id === me ? c : null;
+        return own(c.device_id) ? c : null;
+    }
+    function graphFile(f) {
+        if (!f || f.format !== GRAPH_FORMAT || !Array.isArray(f.messages)) throw new Error("that is not a neoGraph graph file");
+        return f;
     }
     function pub(d) {
         return {
@@ -229,9 +235,9 @@ function localApi(action, p) {
         case "upload": {
             var d = own(p.device_id);
             if (!d) throw new Error("no such device");
-            if (!p.config || p.config.format !== GRAPH_FORMAT) throw new Error("that is not a neoGraph graph file");
+            graphFile(p.config);
             var c = {
-                id: nextLocalId("pv_configs"), device_id: d.id, source: 1,
+                id: nextLocalId("pv_configs"), device_id: d.id, owner_id: null, source: 1,
                 label: String(p.label || "").trim() || "Uploaded config",
                 config: p.config, created_by: me, created_at: new Date().toISOString()
             };
@@ -243,7 +249,7 @@ function localApi(action, p) {
         case "push": {
             var d = own(p.device_id);
             var c = ownConfig(p.config_id);
-            if (!d || !c || c.device_id !== d.id) throw new Error("no such config for that device");
+            if (!d || !c || (c.device_id !== null && c.device_id !== d.id)) throw new Error("no such config for that device");
             d.desired_config_id = c.id;
             saveLocal("pv_devices", devices);
             /* The pretend device picks it up on its "next sync". */
@@ -256,15 +262,59 @@ function localApi(action, p) {
                     }
                 });
                 saveLocal("pv_devices", all);
-                if (deviceView.device && deviceView.device.id === d.id) openDevice(d.id);
+                if (route.name === "device" && deviceView.device && deviceView.device.id === d.id) openDevice(d.id, true);
+                if (route.name === "library") openLibrary(true);
             }, 4000);
             return { device: pub(d) };
+        }
+
+        case "rename_config": {
+            var c = ownConfig(p.config_id);
+            if (!c) throw new Error("no such config");
+            var label = String(p.label || "").trim().slice(0, 80);
+            if (!label) throw new Error("a name is required");
+            c.label = label;
+            saveLocal("pv_configs", configs);
+            return { config: summary(c) };
+        }
+
+        case "library":
+            return {
+                configs: configs.filter(function (c) { return c.device_id === null && c.owner_id === me; })
+                    .sort(function (a, b) { return b.created_at < a.created_at ? -1 : 1; })
+                    .map(summary)
+            };
+
+        case "library_add": {
+            var f, label = String(p.label || "").trim().slice(0, 80);
+            if (p.config_id !== undefined) {
+                var from = ownConfig(p.config_id);
+                if (!from) throw new Error("no such config");
+                f = from.config;
+                label = label || from.label;
+            } else {
+                f = graphFile(p.config);
+            }
+            var c = {
+                id: nextLocalId("pv_configs"), device_id: null, owner_id: me, source: 3,
+                label: label || "Library config", config: f, created_by: me,
+                created_at: new Date().toISOString()
+            };
+            configs.push(c);
+            saveLocal("pv_configs", configs);
+            return { config: summary(c) };
         }
 
         case "delete_config": {
             var c = ownConfig(p.config_id);
             if (!c) throw new Error("no such config");
             saveLocal("pv_configs", configs.filter(function (x) { return x.id !== c.id; }));
+            /* As the table's ON DELETE SET NULL does. */
+            devices.forEach(function (d) {
+                if (d.desired_config_id === c.id) d.desired_config_id = null;
+                if (d.applied_config_id === c.id) d.applied_config_id = null;
+            });
+            saveLocal("pv_devices", devices);
             return { ok: true };
         }
     }
@@ -327,12 +377,14 @@ function slug(text) {
 /* {{devices-js}} */
 /* {{adddevice-js}} */
 /* {{device-js}} */
+/* {{library-js}} */
 
 /* ---- Router ----
    Hash routes, so deep links work on GitHub Pages with no 404 trick:
      #/              your devices
      #/add           add a device
      #/device/<id>   one device
+     #/library       the config library
    Supabase's magic link lands with "#access_token=…"; anything that
    is not "#/…" is left alone for it. */
 
@@ -343,6 +395,7 @@ function parseRoute() {
     if (h.indexOf("#/") !== 0) return { name: "devices", id: null };
     var parts = h.slice(2).split("/");
     if (parts[0] === "add") return { name: "add", id: null };
+    if (parts[0] === "library") return { name: "library", id: null };
     if (parts[0] === "device" && Number(parts[1]) > 0) return { name: "device", id: Number(parts[1]) };
     return { name: "devices", id: null };
 }
@@ -356,6 +409,7 @@ function show(id, visible) {
 function render() {
     bar.email = session.email;
     bar.signedIn = session.status === "in";
+    bar.route = route.name;
     signinView.status = session.status;
     signinView.email = session.email;
 
@@ -364,11 +418,13 @@ function render() {
     show("devices", signedIn && route.name === "devices");
     show("adddevice", signedIn && route.name === "add");
     show("device", signedIn && route.name === "device");
+    show("library", signedIn && route.name === "library");
     if (!signedIn) return;
 
     if (route.name === "devices") loadDevices();
     if (route.name === "add") openAdd();
     if (route.name === "device") openDevice(route.id);
+    if (route.name === "library") openLibrary();
 }
 
 window.addEventListener("hashchange", function () {
@@ -383,6 +439,7 @@ setInterval(function () {
     if (session.status !== "in" || document.hidden) return;
     if (route.name === "devices") loadDevices(true);
     if (route.name === "device") openDevice(route.id, true);
+    if (route.name === "library") openLibrary(true);
 }, 20000);
 
 route = parseRoute();

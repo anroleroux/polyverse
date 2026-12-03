@@ -5,4 +5,5 @@
 {{devices-js}}:ui/comps/devices.js
 {{adddevice-js}}:ui/comps/adddevice.js
 {{device-js}}:ui/comps/device.js
+{{library-js}}:ui/comps/library.js
 {{demo-js}}:ui/demo.js

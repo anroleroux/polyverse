@@ -10,11 +10,16 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 //   claim          code, name?       claim a device by the code it shows (no name: the device's own)
 //   rename         device_id, name
 //   release        device_id         remove a device from the account (deletes its configs)
-//   configs        device_id         saved configs, newest first (no bodies)
-//   config         config_id         one config, with its graph file
-//   upload         device_id, label, config   save a graph file as a new config
-//   push           device_id, config_id       queue a config for the device's next sync
+//   configs        device_id         a device's saved configs, newest first (no bodies)
+//   config         config_id         one config (a device's or the library's), with its graph file
+//   upload         device_id, label, config   save a graph file as a new config for a device
+//   push           device_id, config_id       queue a config (the device's own or a library
+//                                             one) for the device's next sync
+//   rename_config  config_id, label
 //   delete_config  config_id
+//   library                          the caller's library configs, newest first (no bodies)
+//   library_add    label, config     save a graph file to the library
+//                  | config_id, label?   or copy one of the caller's configs into it
 //
 // Runs as service role; the tables have RLS on and no policies. Deployed with
 // JWT verification off so the CORS preflight passes — the token is verified
@@ -27,6 +32,8 @@ const PRODUCTION = 1;
 
 const NEARBY_WINDOW_MS = 15 * 60_000;   // "nearby" = seen from your IP in the last 15 minutes
 const MAX_CONFIG_LEN   = 256 * 1024;
+const MAX_LIBRARY      = 200;           // library configs per user
+const LIBRARY          = 3;             // pv_configs.source for a library config
 const GRAPH_FORMAT     = 'neograph-graph';
 
 // polyverse is served from anroleroux.co.za/polyverse for both builds, so the
@@ -84,6 +91,16 @@ function normaliseCode(code: string): string {
   return code.toUpperCase().replace(/[^A-Z0-9]/g, '');
 }
 
+/** The graph file in `v`, or an error message when it is not one. */
+function graphFile(v: unknown): Record<string, unknown> | string {
+  const f = v as Record<string, unknown> | null;
+  if (!f || typeof f !== 'object' || f.format !== GRAPH_FORMAT || !Array.isArray(f.messages)) {
+    return 'that is not a neoGraph graph file';
+  }
+  if (JSON.stringify(f).length > MAX_CONFIG_LEN) return 'that graph file is too large';
+  return f;
+}
+
 /** A short summary of a graph file, for lists. */
 function summary(config: Record<string, unknown>) {
   return {
@@ -131,15 +148,20 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return data;
   }
 
-  /** The caller's config by id (through its device), or null. */
+  /** The caller's config by id (in their library, or through their device), or null. */
   async function ownConfig(configId: unknown) {
     const cid = id(configId);
     if (!cid) return null;
     const { data } = await db.from('pv_configs')
-      .select('id, device_id, source, label, config, created_at')
+      .select('id, device_id, owner_id, source, label, config, created_at')
       .eq('id', cid).eq('env', env).maybeSingle();
-    return data && (await ownDevice(data.device_id)) ? data : null;
+    if (!data) return null;
+    if (data.device_id === null) return data.owner_id === user!.id ? data : null;
+    return (await ownDevice(data.device_id)) ? data : null;
   }
+
+  const listed = (c: { id: number; source: number; label: string; config: Record<string, unknown>; created_at: string }) =>
+    ({ id: c.id, source: c.source, label: c.label, created_at: c.created_at, ...summary(c.config) });
 
   switch (action) {
     case 'devices': {
@@ -208,9 +230,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .select('id, source, label, config, created_at')
         .eq('device_id', dev.id).order('created_at', { ascending: false }).limit(100);
       return json({
-        configs: (data ?? []).map(c => ({
-          id: c.id, source: c.source, label: c.label, created_at: c.created_at, ...summary(c.config),
-        })),
+        configs: (data ?? []).map(listed),
       });
     }
 
@@ -223,25 +243,63 @@ Deno.serve(async (req: Request): Promise<Response> => {
     case 'upload': {
       const dev = await ownDevice(body.device_id);
       if (!dev) return json({ error: 'no such device' }, 404);
-      const f = body.config as Record<string, unknown> | null;
-      if (!f || typeof f !== 'object' || f.format !== GRAPH_FORMAT || !Array.isArray(f.messages)) {
-        return json({ error: 'that is not a neoGraph graph file' }, 400);
-      }
-      if (JSON.stringify(f).length > MAX_CONFIG_LEN) return json({ error: 'that graph file is too large' }, 400);
+      const f = graphFile(body.config);
+      if (typeof f === 'string') return json({ error: f }, 400);
       const { data, error } = await db.from('pv_configs').insert({
         env, device_id: dev.id, source: 1, label: str(body.label, 80) || 'Uploaded config',
         config: f, created_by: user.id,
       }).select('id, source, label, config, created_at').single();
       if (error || !data) return json({ error: 'could not save' }, 500);
-      return json({ config: { id: data.id, source: data.source, label: data.label, created_at: data.created_at, ...summary(data.config) } });
+      return json({ config: listed(data) });
     }
 
     case 'push': {
       const dev = await ownDevice(body.device_id);
       const c = await ownConfig(body.config_id);
-      if (!dev || !c || c.device_id !== dev.id) return json({ error: 'no such config for that device' }, 404);
+      if (!dev || !c || (c.device_id !== null && c.device_id !== dev.id)) return json({ error: 'no such config for that device' }, 404);
       await db.from('pv_devices').update({ desired_config_id: c.id }).eq('id', dev.id);
       return json({ device: { ...dev, desired_config_id: c.id } });
+    }
+
+    case 'rename_config': {
+      const c = await ownConfig(body.config_id);
+      if (!c) return json({ error: 'no such config' }, 404);
+      const label = str(body.label, 80);
+      if (!label) return json({ error: 'a name is required' }, 400);
+      await db.from('pv_configs').update({ label }).eq('id', c.id);
+      return json({ config: listed({ ...c, label }) });
+    }
+
+    case 'library': {
+      const { data } = await db.from('pv_configs')
+        .select('id, source, label, config, created_at')
+        .eq('env', env).eq('owner_id', user.id).is('device_id', null)
+        .order('created_at', { ascending: false }).limit(MAX_LIBRARY);
+      return json({ configs: (data ?? []).map(listed) });
+    }
+
+    case 'library_add': {
+      // A file, or a copy of one of the caller's configs (a backup worth keeping).
+      let f: Record<string, unknown> | string;
+      let label = str(body.label, 80);
+      if (body.config_id !== undefined) {
+        const c = await ownConfig(body.config_id);
+        if (!c) return json({ error: 'no such config' }, 404);
+        f = c.config;
+        label = label || c.label;
+      } else {
+        f = graphFile(body.config);
+        if (typeof f === 'string') return json({ error: f }, 400);
+      }
+      const { count } = await db.from('pv_configs').select('*', { count: 'exact', head: true })
+        .eq('env', env).eq('owner_id', user.id).is('device_id', null);
+      if ((count ?? 0) >= MAX_LIBRARY) return json({ error: 'your library is full; delete a config first' }, 400);
+      const { data, error } = await db.from('pv_configs').insert({
+        env, device_id: null, owner_id: user.id, source: LIBRARY,
+        label: label || 'Library config', config: f, created_by: user.id,
+      }).select('id, source, label, config, created_at').single();
+      if (error || !data) return json({ error: 'could not save' }, 500);
+      return json({ config: listed(data) });
     }
 
     case 'delete_config': {

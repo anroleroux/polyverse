@@ -15,7 +15,9 @@ core, and an `awk`-based Makefile that composes everything into one static
 ## Status — phase 2
 
 - Web app: magic-link sign-in, device list, add device (nearby + claim code),
-  device page (rename, configs, upload, download, send to device, remove).
+  device page (rename, configs, upload, download, send to device, remove),
+  and a config library: configs of your own, for any device, which a device
+  can be switched between.
 - Backend: `pv_devices` and `pv_configs` tables, the `pv-api` (user) and
   `pv-device` (device) edge functions.
 - `tools/fake-device.mjs`: a pretend device that speaks the real device API.
@@ -107,20 +109,21 @@ a browser `sessions` row: users are signed in, and devices are not browsers.
 | `lan_ip` | `TEXT` | the device's IPv4 address on its LAN |
 | `hostname` | `TEXT` | its mDNS name, e.g. `neograph-a1b2.local` |
 | `ip_hash` | `TEXT` | salted hash of its public IP, for "nearby" |
-| `desired_config_id` | `BIGINT` → `pv_configs(id)` | config the user sent; `ON DELETE SET NULL` |
+| `desired_config_id` | `BIGINT` → `pv_configs(id)` | config the user sent (the device's own or a library one); `ON DELETE SET NULL` |
 | `applied_config_id` | `BIGINT` → `pv_configs(id)` | config the device confirmed; `ON DELETE SET NULL` |
 | `claimed_at` | `TIMESTAMPTZ` | |
 | `first_seen` / `last_seen` | `TIMESTAMPTZ` | `last_seen` bumped on every call |
 
-### `pv_configs` — saved graph files for a device
+### `pv_configs` — saved graph files: a device's, or the user's library
 
 | Column | Type | Notes |
 |---|---|---|
 | `id` | `BIGSERIAL` PK | |
 | `env` | `SMALLINT` | |
-| `device_id` | `BIGINT` → `pv_devices(id)` | `ON DELETE CASCADE` |
-| `source` | `SMALLINT` | 1 = user upload, 2 = device backup |
-| `label` | `TEXT` | file name for uploads, "Device backup" for backups |
+| `device_id` | `BIGINT` → `pv_devices(id)` | `ON DELETE CASCADE`; `NULL` for a library config |
+| `owner_id` | `UUID` → `auth.users(id)` | a library config's owner; `NULL` for a device's config; `ON DELETE CASCADE`. `db/003_library.sql` |
+| `source` | `SMALLINT` | 1 = user upload, 2 = device backup, 3 = library. Library ⇔ no `device_id` and an `owner_id` (`pv_configs_library_check`) |
+| `label` | `TEXT` | file name for uploads and library files, "Device backup" for backups; renameable |
 | `config` | `JSONB` | a neoGraph graph file (`format: "neograph-graph"`, `version`, `nodes`, `messages`), ≤ 256 KB |
 | `created_by` | `UUID` → `auth.users(id)` | `NULL` for device backups |
 | `created_at` | `TIMESTAMPTZ` | |
@@ -128,6 +131,12 @@ a browser `sessions` row: users are signed in, and devices are not browsers.
 A device backup is stored only when its `nodes`/`messages` differ from the
 last backup; the newest 50 backups per device are kept. Uploads are never
 pruned.
+
+**The library** is the user's own shelf of configs, up to 200 per user, not
+tied to a device. Any of their devices can be switched to one (`push`); the
+device fetches it on its next sync like any other config. Releasing a device
+deletes its own configs but not the library. Deleting a library config clears
+it from devices waiting for or running it (`ON DELETE SET NULL`).
 
 The offline build keeps the same rows in localStorage under `pv_devices` and
 `pv_configs` (plus `pv_user`, the locally signed-in user, and
@@ -142,8 +151,11 @@ Both take `POST` JSON with an `action`. Responses are JSON; errors are
 **`pv-api`** — bearer is the user's access token. Actions: `devices`,
 `nearby`, `claim {code, name}`, `rename {device_id, name}`,
 `release {device_id}`, `configs {device_id}`, `config {config_id}`,
-`upload {device_id, label, config}`, `push {device_id, config_id}`,
-`delete_config {config_id}`. Every call also sends `env`.
+`upload {device_id, label, config}`, `push {device_id, config_id}` (a config
+of that device's or from the library), `rename_config {config_id, label}`,
+`delete_config {config_id}`, `library`, `library_add {label, config}` or
+`library_add {config_id, label?}` (copies one of the user's configs). Every
+call also sends `env`.
 
 **`pv-device`** — the device sends `env`, `board_id`, `token`, `firmware`,
 `lan_ip`, `hostname`, `device_name` with every call.
@@ -159,8 +171,9 @@ Both rate-limit through the blog's shared `rate_limits` table, under their own
 
 ## Setup (once)
 
-1. **Schema** — run `db/001_devices.sql`, then `db/002_device_name.sql`, in
-   the Supabase SQL editor (the "website" project).
+1. **Schema** — run `db/001_devices.sql`, `db/002_device_name.sql` and
+   `db/003_library.sql`, in order, in the Supabase SQL editor (the "website"
+   project).
 2. **Functions** — deploy with JWT verification off (see `supabase/config.toml`):
    ```bash
    supabase functions deploy pv-api --no-verify-jwt
@@ -201,9 +214,9 @@ repo/subdomain and a production repo, as anroleroux.co.za does, or the move to
 ```
 ui/
   layout.html  layout.css  layout.js  reactivity.js  demo.js  favicon.svg
-  comps/   toast  bar  signin  devices  adddevice  device
+  comps/   toast  bar  signin  devices  adddevice  device  library
 make/      tpl.mk  js.map  js.dev.map  web.map
-db/        001_devices.sql  002_device_name.sql
+db/        001_devices.sql  002_device_name.sql  003_library.sql
 supabase/  config.toml  functions/pv-api  functions/pv-device
 tools/     fake-device.mjs
 ```

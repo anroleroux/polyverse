@@ -144,6 +144,17 @@ h1, h2, p { margin: 0; }
 .brand__mark circle:first-child { fill: var(--signal); }
 .brand__mark circle[fill="none"] { fill: none; stroke: var(--accent); stroke-width: 2; }
 
+.nav { display: flex; gap: var(--s1); margin-right: auto; }
+.nav__link {
+    padding: var(--s1) var(--s3);
+    border-radius: var(--radius-sm);
+    color: var(--text-2);
+    font-size: var(--t-sm);
+    font-weight: 500;
+}
+.nav__link:hover { text-decoration: none; color: var(--text); background: var(--surface-2); }
+.nav__link--here { color: var(--text); background: var(--surface-2); }
+
 .bar__right { display: flex; align-items: center; gap: var(--s3); min-width: 0; }
 .bar__user {
     color: var(--text-2);
@@ -389,7 +400,28 @@ h1, h2, p { margin: 0; }
     color: var(--text-3);
     font-size: var(--t-xs);
 }
-.config__actions { display: flex; gap: var(--s1); flex-shrink: 0; }
+.config__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s1); flex-shrink: 0; }
+.config__label .rename { margin: 0; }
+.config__label .input { height: 32px; font-size: var(--t-sm); }
+.tag--library { background: var(--signal-soft); color: var(--signal); margin-left: 0; }
+
+.select {
+    height: 32px;
+    min-width: 0;
+    padding: 0 var(--s2);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    font-size: var(--t-sm);
+}
+.select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.switcher { display: flex; gap: var(--s2); margin-top: var(--s3); }
+.switcher .select { flex: 1; }
+.running { margin-top: var(--s2); font-size: var(--t-sm); }
+.running .tag { margin-left: var(--s2); }
 
 .toast {
     position: fixed;
@@ -419,6 +451,11 @@ h1, h2, p { margin: 0; }
     .main { padding: var(--s5) var(--s4) var(--s7); }
     .bar__inner { padding: var(--s3) var(--s4); }
     .bar__user { display: none; }
+    .bar__inner { gap: var(--s2); }
+    .nav { gap: 0; }
+    .nav__link { padding: var(--s1) var(--s2); }
+    .bar__right .btn { padding: 0 var(--s2); }
+    .config__actions { justify-content: flex-start; }
     .page-head { flex-direction: column; align-items: stretch; }
     .config { flex-direction: column; align-items: flex-start; }
     .card { padding: var(--s4); }

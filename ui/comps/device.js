@@ -1,8 +1,9 @@
-/* ---- device — one device: its details, configs and backups ---- */
+/* ---- device — one device: its details, configs and backups, and which
+   library config it runs ---- */
 
-var SOURCE_LABEL = { 1: "Upload", 2: "Backup" };
+var SOURCE_LABEL = { 1: "Upload", 2: "Backup", 3: "Library" };
 
-function configRow(c, device) {
+function configRow(c, device, renamingId) {
     var marks = "";
     if (c.id === device.applied_config_id) marks += '<span class="tag tag--on">On device</span>';
     if (c.id === device.desired_config_id && c.id !== device.applied_config_id) {
@@ -10,7 +11,7 @@ function configRow(c, device) {
     }
     return '<li class="config">' +
         '<div class="config__main">' +
-            '<div class="config__label">' + esc(c.label) + marks + "</div>" +
+            '<div class="config__label">' + configLabel(c, renamingId, marks) + "</div>" +
             '<div class="config__meta">' +
                 '<span class="tag tag--' + (c.source === 2 ? "backup" : "upload") + '">' + SOURCE_LABEL[c.source] + "</span>" +
                 "<span>" + esc(stamp(c.created_at)) + "</span>" +
@@ -19,11 +20,42 @@ function configRow(c, device) {
         "</div>" +
         '<div class="config__actions">' +
             '<button class="btn btn--ghost btn--small" onclick="downloadConfig(' + c.id + ')">Download</button>' +
+            '<button class="btn btn--ghost btn--small" onclick="keepInLibrary(' + c.id + ')">Add to library</button>' +
             (c.id === device.desired_config_id ? "" :
                 '<button class="btn btn--small" onclick="pushConfig(' + c.id + ')">Send to device</button>') +
             '<button class="btn btn--ghost btn--small btn--danger" onclick="deleteConfig(' + c.id + ')" aria-label="Delete">Delete</button>' +
         "</div>" +
     "</li>";
+}
+
+/* The device's library card: the library config it runs or waits for, and a
+   switch to another. */
+function libraryCard(d, library) {
+    function find(id) { return library.filter(function (c) { return c.id === id; })[0]; }
+    var running = find(d.applied_config_id);
+    var waiting = d.desired_config_id !== d.applied_config_id ? find(d.desired_config_id) : null;
+
+    var now = running
+        ? '<p class="running">Running <strong>' + esc(running.label) + "</strong></p>"
+        : '<p class="running muted">Not running a library config.</p>';
+    if (waiting) now += '<p class="running">Switching to <strong>' + esc(waiting.label) + '</strong><span class="tag tag--warn">Waiting for device</span></p>';
+
+    var choices = library.filter(function (c) { return c.id !== d.desired_config_id; });
+    var switcher = choices.length
+        ? '<form class="switcher" onsubmit="switchConfig(event)">' +
+              '<select class="select" name="config" aria-label="Library config" required>' +
+                  '<option value="">Choose a config…</option>' +
+                  choices.map(function (c) { return '<option value="' + c.id + '">' + esc(c.label) + "</option>"; }).join("") +
+              "</select>" +
+              '<button class="btn btn--primary btn--small" type="submit">Switch</button>' +
+          "</form>"
+        : '<p class="hint">' + (library.length ? "That is the only config in your library. " : "Your library is empty. ") +
+          '<a href="#/library">Open the library</a> to add more.</p>';
+
+    return '<section class="card">' +
+        '<div class="card__row"><h2 class="card__title">Library</h2><a class="btn btn--ghost btn--small" href="#/library">Manage</a></div>' +
+        now + switcher +
+    "</section>";
 }
 
 function deviceTemplate(state) {
@@ -44,7 +76,7 @@ function deviceTemplate(state) {
               ' <button class="icon-btn" onclick="deviceView.renaming = true" aria-label="Rename" title="Rename">✎</button></h1>';
 
     var configs = state.configs.length
-        ? '<ul class="configs">' + state.configs.map(function (c) { return configRow(c, d); }).join("") + "</ul>"
+        ? '<ul class="configs">' + state.configs.map(function (c) { return configRow(c, d, state.renamingId); }).join("") + "</ul>"
         : '<p class="muted">No configs yet. The device backs up its graph when it syncs, or upload one exported from neoGraph.</p>';
 
     return '<div class="page-head">' +
@@ -63,6 +95,7 @@ function deviceTemplate(state) {
             "</section>" +
 
             '<aside class="stack">' +
+                libraryCard(d, state.library) +
                 '<section class="card">' +
                     '<h2 class="card__title">Details</h2>' +
                     '<dl class="facts facts--rows">' +
@@ -87,21 +120,24 @@ function deviceTemplate(state) {
 }
 
 var deviceView = mount(document.getElementById("device"),
-    { device: null, configs: [], missing: false, renaming: false }, deviceTemplate);
+    { device: null, configs: [], library: [], missing: false, renaming: false, renamingId: null }, deviceTemplate);
 
 function openDevice(id, quiet) {
     if (!quiet && (!deviceView.device || deviceView.device.id !== id)) {
         deviceView.device = null;
         deviceView.configs = [];
+        deviceView.library = [];
         deviceView.missing = false;
         deviceView.renaming = false;
+        deviceView.renamingId = null;
     }
-    /* The device list holds the details; configs come separately. */
-    return Promise.all([api("devices"), api("configs", { device_id: id })]).then(function (res) {
+    /* The device list holds the details; configs and the library come separately. */
+    return Promise.all([api("devices"), api("configs", { device_id: id }), api("library")]).then(function (res) {
         var d = res[0].devices.filter(function (x) { return x.id === id; })[0];
         deviceView.device = d || null;
         deviceView.missing = !d;
         deviceView.configs = res[1].configs;
+        deviceView.library = res[2].configs;
     }).catch(function (e) {
         deviceView.missing = true;
         if (!quiet) notify(e);
@@ -148,6 +184,20 @@ function pushConfig(id) {
     api("push", { device_id: deviceView.device.id, config_id: id }).then(function (res) {
         deviceView.device = res.device;
         notify("Sent — the device applies it on its next sync");
+    }).catch(notify);
+}
+
+function switchConfig(event) {
+    event.preventDefault();
+    var id = Number(event.target.config.value);
+    if (!id) return;
+    pushConfig(id);
+}
+
+function keepInLibrary(id) {
+    api("library_add", { config_id: id }).then(function (res) {
+        deviceView.library = [res.config].concat(deviceView.library);
+        notify("Added to the library");
     }).catch(notify);
 }
 
