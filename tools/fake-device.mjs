@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // fake-device.mjs — a pretend neoGraph device that speaks the real pv-device API.
 //
-// It does what the firmware will do: register, show its claim code, sync every
-// poll_seconds, back up its graph, and apply any config queued for it. Use it to
+// It does what the firmware does: register, show its claim code, sync every
+// poll_seconds, send its graph with its config's name (polyverse files it as a
+// version of that config), apply any config queued for it, and take a new name
+// for its config (config_name). Use it to
 // exercise polyverse end to end before any firmware exists.
 //
 //   node tools/fake-device.mjs --url https://<ref>.supabase.co --key <publishable key> [options]
@@ -12,6 +14,7 @@
 //   --board <hex>    board id, 8-32 hex digits (default: random, remembered by --name)
 //   --name <name>    a label for this fake device's state file (default "fake")
 //   --ip <a.b.c.d>   LAN address to report (default 192.168.1.<random>)
+//   --device-name <n> the name it calls itself (default: four characters from its board id)
 //   --once           register and sync once, then exit
 //
 // The device's secret token and current graph are kept in
@@ -48,6 +51,8 @@ const identity = () => ({
   firmware: '0.9.2-fake',
   lan_ip: state.lan_ip,
   hostname: `neograph-${state.board_id.slice(-4).toLowerCase()}.local`,
+  device_name: args['device-name'] || state.board_id.slice(-4),
+  sync_seconds: 30,
 });
 
 async function call(action, extra = {}) {
@@ -85,7 +90,7 @@ async function sync() {
     ...(state.applied_config_id ? { applied_config_id: state.applied_config_id } : {}),
   });
   const notes = [r.claimed ? `claimed as "${r.name}"` : 'unclaimed'];
-  if (r.backed_up) notes.push('graph backed up');
+  if (r.backed_up) notes.push(`"${state.graph.name || 'Untitled'}" saved in polyverse`);
   console.log(`[${time()}] sync ok — ${notes.join(', ')}`);
   showClaim(r);
 
@@ -97,6 +102,11 @@ async function sync() {
     save();
     console.log(`[${time()}] applied config #${r.config.id} (${(r.config.data.nodes || []).length} nodes) — confirming`);
     return sync();
+  }
+  if (r.config_name && r.config_name !== state.graph.name) {
+    state.graph = { ...state.graph, name: r.config_name };
+    save();
+    console.log(`[${time()}] its config is now called "${r.config_name}"`);
   }
   return r;
 }
@@ -125,7 +135,7 @@ async function main() {
 // ── helpers ──────────────────────────────────────────────────────────────────
 function starterGraph() {
   return {
-    format: 'neograph-graph', version: 1, saved: new Date().toISOString(),
+    format: 'neograph-graph', version: 1, name: 'Starter', saved: new Date().toISOString(),
     nodes: [{ id: 1, type: 'gpi', label: 'Button' }, { id: 2, type: 'led', label: 'Onboard LED' }],
     messages: ['0A 00 0E', '31 00 00 01 02 03 05', '20 01 00 02 03 00 01 00'],
   };

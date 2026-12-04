@@ -37,6 +37,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The config editor is neoGraph's own UI, built from its repo (public).
+      # NEOGRAPH_REF (a repository variable) picks the branch; main by default.
+      - uses: actions/checkout@v4
+        with:
+          repository: anroleroux/neograph
+          ref: ${{ vars.NEOGRAPH_REF || 'main' }}
+          path: neograph
+
       # make, awk and sed are already on the runner — nothing to install.
       - name: Build
         env:
@@ -44,10 +52,19 @@ jobs:
           SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
         run: |
           if [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_PUBLISHABLE_KEY" ]; then
-            make stg
+            make stg NEOGRAPH=neograph
           else
             echo "::warning::Supabase secrets not set — deploying the offline demo (make dev)"
-            make dev
+            make dev NEOGRAPH=neograph
+          fi
+
+      # The build goes ahead without the editor; say so where it shows.
+      - name: Check the editor is in the build
+        run: |
+          if [ -f ui/dist/editor/index.html ]; then
+            echo "editor: built from anroleroux/neograph@${{ vars.NEOGRAPH_REF || 'main' }}"
+          else
+            echo "::warning::No config editor in this build: anroleroux/neograph@${{ vars.NEOGRAPH_REF || 'main' }} has no embedded mode. Set NEOGRAPH_REF to a branch that has it."
           fi
 
       - uses: actions/configure-pages@v5

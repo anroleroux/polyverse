@@ -10,7 +10,7 @@ function nearbyRow(device) {
         : "";
     return '<li class="nearby__row">' +
         '<span class="pill pill--on"><span class="dot"></span>' + esc(ago(device.last_seen)) + "</span>" +
-        '<span class="mono">neoGraph ' + esc(device.board_id.slice(-4)) + "</span>" +
+        '<span class="mono">' + esc(device.device_name || "neoGraph " + device.board_id.slice(-4)) + "</span>" +
         '<span class="muted mono">' + esc(device.board_id) + "</span>" +
         '<span class="muted">' + esc(device.firmware || "") + "</span>" +
         demo +
@@ -29,17 +29,17 @@ function adddeviceTemplate(state) {
     }
 
     return '<div class="page-head">' +
-            '<div><a class="back" href="#/">← Devices</a><h1 class="page-title">Add a device</h1></div>' +
+            '<div>' + backLink("#/", "Devices") + '<h1 class="page-title">Add a device</h1></div>' +
         "</div>" +
         '<div class="two-col">' +
             '<form class="card stack" onsubmit="submitClaim(event)">' +
                 '<h2 class="card__title">Enter its claim code</h2>' +
-                '<p class="muted">The device shows a six-character code on its own page ' +
-                "(and on its serial console) until it is claimed.</p>" +
+                '<p class="muted">The device shows a six-character code on its own page, ' +
+                "under Network (and on its serial console), until it is claimed.</p>" +
                 '<label class="field"><span class="field__label">Claim code</span>' +
                     '<input class="input input--code" name="code" required maxlength="9" autocomplete="off" ' +
                     'spellcheck="false" placeholder="ABC-234" value="' + esc(state.code) + '"></label>' +
-                '<label class="field"><span class="field__label">Name <span class="muted">(optional)</span></span>' +
+                '<label class="field"><span class="field__label">Name <span class="muted">(optional; empty takes the device\'s own)</span></span>' +
                     '<input class="input" name="name" maxlength="60" placeholder="Workshop lights" value="' + esc(state.name) + '"></label>' +
                 '<button class="btn btn--primary" type="submit"' + (state.busy ? " disabled" : "") + ">" +
                     (state.busy ? "Claiming…" : "Claim device") + "</button>" +
