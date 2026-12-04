@@ -404,7 +404,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const { count } = await db.from('pv_configs').select('*', { count: 'exact', head: true })
         .eq('env', env).eq('owner_id', user.id).is('device_id', null);
       if ((count ?? 0) >= MAX_LIBRARY) return json({ error: 'your library is full; delete a config first' }, 400);
-      const data = await newConfig({ device_id: null, owner_id: user.id, source: LIBRARY, label: label || 'Library config' }, f);
+      const data = await newConfig({ device_id: null, owner_id: user.id, source: LIBRARY, label: label || 'Library config' }, f as Record<string, unknown>);
       if (!data) return json({ error: 'could not save' }, 500);
       return json({ config: listed(data) });
     }
