@@ -23,6 +23,11 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 // and when nothing is sent the answer says the name of the config it runs
 // (`config_name`), so a rename in polyverse reaches the device.
 //
+// A device whose flash had no config (erased, then flashed again) says so with
+// `fresh`: it runs the default config, with no graph. It gets the config it ran
+// before sent again, so it comes back as it was. A graph with no messages is
+// never filed, so an erased device can't empty its config in polyverse.
+//
 // The device never sees a user session and never touches a table directly:
 // this function runs as service role and is the device's only way in.
 // Deployed with JWT verification off (the device has no Supabase JWT).
@@ -265,10 +270,23 @@ Deno.serve(async (req: Request): Promise<Response> => {
       dev.applied_config_id = applied;
     }
 
-    // The device's graph, filed under its config's name (see the top).
+    // A fresh device (see the top) gets the config it ran sent again, unless
+    // another is on its way to it anyway.
+    if (body.fresh === true && dev.owner_id && dev.applied_config_id) {
+      const waiting = dev.desired_config_id && dev.desired_config_id !== dev.applied_config_id;
+      if (!waiting) {
+        update.desired_config_id = dev.applied_config_id;
+        dev.desired_config_id = dev.applied_config_id;
+      }
+      update.applied_config_id = null;
+      dev.applied_config_id = null;
+    }
+
+    // The device's graph, filed under its config's name (see the top). An empty
+    // one isn't.
     let backedUp = false;
     const backup = graphFile(body.backup);
-    if (dev.owner_id && backup) {
+    if (dev.owner_id && backup && (backup.messages as unknown[]).length > 0) {
       const file = withoutName(backup);
       const digest = await graphDigest(file);
       const named = str(backup.name, 80);

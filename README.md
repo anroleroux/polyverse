@@ -234,12 +234,15 @@ call also sends `env`.
 - `register` → `{ device_token?, claimed, claim_code?, claim_expires_at?, poll_seconds }`.
   A `token` of 64 lower-case hex digits is the device's own and is kept;
   `device_token` comes back only when one is issued instead — keep it.
-- `sync { sync_seconds?, backup?, applied_config_id? }` →
+- `sync { sync_seconds?, backup?, fresh?, applied_config_id? }` →
   `{ claimed, name, claim_code?, claim_expires_at?, config?: { id, data }, config_name?, backed_up, poll_seconds }`.
   `backup` is the device's graph file with its config's `name`; it is filed
   as a version (see `pv_config_versions`), and `backed_up` says one was added.
   `config.data` carries the config's `name`; `config_name`, sent when no
-  config is, is the name of the config the device runs.
+  config is, is the name of the config the device runs. `fresh: true` (instead
+  of a backup) says the device's flash had no config, so it runs the default
+  one with no graph: it gets the config it ran sent again. A backup with no
+  messages is never filed.
 
 Both rate-limit through the blog's shared `rate_limits` table, under their own
 `pv:`-prefixed keys so they never share an allowance with the blog.
